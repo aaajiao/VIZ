@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69", "wheel"]
+requires = ["setuptools==84.2.1", "wheel==0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,7 @@ name = "aaajiao-viz"
 version = "0.8.0"
 description = "ASCII art visualization toolkit for PNG, GIF, and MP4 output."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.15"
 license = "MIT"
 license-files = ["LICENSE"]
 keywords = ["ascii", "art", "visualization", "cli", "pillow", "kaomoji"]
@@ -17,21 +17,24 @@ classifiers = [
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
-  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Artistic Software",
   "Topic :: Multimedia :: Graphics",
 ]
 dependencies = [
-  "Pillow>=9.0.0",
+  "Pillow>=13.0.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-  "build>=1.2.2",
-  "pytest>=7.0",
+  "build>=1.6.1",
+  "pytest>=9.2.0",
+  "setuptools==84.2.1",
+  "wheel==0.48.0",
 ]
+
+[tool.uv]
+required-version = "==0.13.7"
 
 [project.scripts]
 viz = "viz:main"

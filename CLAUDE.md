@@ -11,7 +11,8 @@ and explicitly suggests importing AGENTS.md when a repo already uses it.
 - Put Claude-specific additions here instead of duplicating architecture, workflow, or coding-standard content from `AGENTS.md`.
 - Run commands from the repository root when possible.
 - Primary validation commands:
-  - `pytest tests/ -v`
-  - `python -m build`
-  - `viz generate --emotion euphoria --seed 42 --output-dir ./media`
+  - `uv sync --locked --extra dev`
+  - `uv run --locked --extra dev pytest tests/ -v`
+  - `uv run --locked --extra dev python -m build --no-isolation`
+  - `uv run --locked viz generate --emotion euphoria --seed 42 --output-dir ./media`
 - Use `CLAUDE.local.md` for uncommitted machine-local preferences, secrets, sandbox URLs, or personal test data.

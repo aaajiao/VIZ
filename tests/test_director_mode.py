@@ -207,7 +207,7 @@ class TestApplyOverrides:
 def run_cli(args, stdin=None, cwd=None):
     if cwd is None:
         cwd = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    cmd = ["python3", "viz.py"] + args
+    cmd = [sys.executable, "viz.py"] + args
     result = subprocess.run(
         cmd, cwd=cwd, capture_output=True, text=True, input=stdin, timeout=60
     )

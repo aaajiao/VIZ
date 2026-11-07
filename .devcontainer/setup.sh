@@ -2,7 +2,24 @@
 # VIZ Development Environment Setup
 # 开发环境依赖安装脚本
 
-set -e
+set -euo pipefail
+
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$PROJECT_DIR"
+export UV_PROJECT_ENVIRONMENT="$PROJECT_DIR/.venv"
+VIZ_UV_VERSION="0.13.7"
+
+# Use the same uv release as pyproject.toml and CI; do not modify shell profiles.
+if ! command -v uv >/dev/null 2>&1 || [ "$(uv --version | cut -d ' ' -f 2)" != "$VIZ_UV_VERSION" ]; then
+    installer="$(mktemp)"
+    trap 'rm -f "$installer"' EXIT
+    curl --fail --silent --show-error --location "https://astral.sh/uv/$VIZ_UV_VERSION/install.sh" -o "$installer"
+    UV_NO_MODIFY_PATH=1 sh "$installer"
+    export PATH="$HOME/.local/bin:$PATH"
+fi
+
+uv sync --locked --extra dev
+uv pip check --python .venv/bin/python
 
 echo "Installing development dependencies..."
 
@@ -20,24 +37,7 @@ else
     echo "FFmpeg already installed"
 fi
 
-# Pyright - Python type checker
-if ! command -v pyright &> /dev/null; then
-    echo "Installing Pyright..."
-    if command -v npm &> /dev/null; then
-        npm install -g pyright
-    elif command -v pip &> /dev/null; then
-        pip install pyright
-    else
-        echo "Warning: Could not install Pyright (no npm or pip found)"
-    fi
-else
-    echo "Pyright already installed"
-fi
-
-# Python dependencies
-if command -v pip &> /dev/null; then
-    echo "Installing Python dependencies..."
-    pip install Pillow>=9.0.0
-fi
+# Editor type analysis is provided by the configured Pylance extension.
+# Python runtime, test and build packages all come from uv.lock above.
 
 echo "Development environment setup complete!"

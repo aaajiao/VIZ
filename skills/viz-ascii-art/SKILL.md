@@ -7,7 +7,7 @@ description: "Generate ASCII art visualizations with kaomoji, procedural effects
 
 AI handles intent, data, and emotion; VIZ renders ASCII art.
 
-Preferred CLI: `viz` (installed via `pip install aaajiao-viz`). Repo-local fallback: `python3 viz.py`.
+Preferred CLI: `viz` (installed in a Python 3.15+ environment). Repo-local fallback: `uv run --locked viz` after `uv sync --locked --extra dev`; this selects the repository's pinned interpreter and dependencies.
 
 ## Protocol
 

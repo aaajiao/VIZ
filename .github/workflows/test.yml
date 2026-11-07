@@ -16,20 +16,44 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version-file: ".python-version"
+
+      - name: Install pinned uv
+        run: python -m pip install uv==0.13.7
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install ".[dev]"
+        run: uv sync --locked --extra dev
 
       - name: Run tests
-        run: pytest tests/ -v --tb=short
+        run: uv run --locked --extra dev pytest tests/ -v --tb=short
 
       - name: Build distributions
-        run: python -m build
+        run: uv run --locked --extra dev python -m build --no-isolation
 
-      - name: Smoke test installed CLI
+      - name: Smoke test the wheel outside the source checkout
         run: |
-          viz --version
-          viz capabilities --format json > /tmp/viz-capabilities.json
+          uv export --locked --no-dev --no-emit-project --format requirements.txt --output-file "$RUNNER_TEMP/runtime-requirements.txt"
+          uv venv --python .venv/bin/python "$RUNNER_TEMP/viz-wheel"
+          uv pip install --python "$RUNNER_TEMP/viz-wheel/bin/python" --require-hashes -r "$RUNNER_TEMP/runtime-requirements.txt"
+          uv pip install --python "$RUNNER_TEMP/viz-wheel/bin/python" --no-deps dist/*.whl
+          uv pip check --python "$RUNNER_TEMP/viz-wheel/bin/python"
+          cd "$RUNNER_TEMP"
+          viz-wheel/bin/viz --version
+          viz-wheel/bin/viz --help
+          viz-wheel/bin/viz capabilities --format json > viz-capabilities.json
+          viz-wheel/bin/viz generate --emotion euphoria --seed 42 --width 120 --height 120 --output-dir wheel-render
+          viz-wheel/bin/python -I - <<'PY'
+          import json
+          from importlib.resources import files
+          from pathlib import Path
+          from PIL import Image, ImageFont
+
+          assert json.loads(Path("viz-capabilities.json").read_text())["emotions"]
+          font = files("lib").joinpath("assets/unifont_jp.otf")
+          assert font.is_file(), "Wheel is missing its bundled font"
+          ImageFont.truetype(str(font), 16)
+          images = list(Path("wheel-render").glob("*.png"))
+          assert len(images) == 1
+          with Image.open(images[0]) as image:
+              assert image.format == "PNG" and image.size == (120, 120)
+          PY

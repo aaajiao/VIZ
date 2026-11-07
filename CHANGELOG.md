@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Changed
+
+- Adopt Python 3.15 as the minimum supported version, with CPython 3.15.2 as the development and CI baseline and Pillow 13 as the runtime dependency baseline.
+- Record runtime, test and build dependencies in `uv.lock`; use the same locked environment for local development, CI and release builds.
+- Run CLI subprocess tests with the test interpreter and verify the built wheel outside the source checkout, including its bundled font and PNG rendering.
+
 ## 0.7.0 - 2026-04-10
 
 ### Breaking Changes

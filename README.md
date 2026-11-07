@@ -12,22 +12,24 @@ PNG/GIF/MP4 ASCII art. Variable resolution (default 1080x1080, up to 3840px), cu
 
 ## Install
 
+Python **3.15 or newer** is required for the current source tree and the next release. Development and CI use **CPython 3.15.2**.
+
 ```bash
 # Preferred: uv tool
-uv tool install aaajiao-viz
+uv tool install --python 3.15 aaajiao-viz
 
 # Alternative: pipx
-pipx install aaajiao-viz
+pipx install --python python3.15 aaajiao-viz
 ```
 
 Upgrade an existing install:
 
 ```bash
 # uv tool
-uv tool upgrade aaajiao-viz
+uv tool upgrade --python 3.15 aaajiao-viz
 
-# pipx
-pipx upgrade aaajiao-viz
+# pipx: move an existing tool environment to Python 3.15
+pipx reinstall --python python3.15 aaajiao-viz
 ```
 
 Alternative if you want to install into the current Python environment:
@@ -190,17 +192,28 @@ skills/viz-ascii-art/           # AgentSkills integration
 
 ## Development
 
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) **0.13.7** first. `.python-version` selects CPython 3.15.2; uv can download it if it is not installed. `uv.lock` records exact runtime and development dependencies, including their distribution hashes. `.venv/` is generated locally and is not committed.
+
 ```bash
 git clone https://github.com/aaajiao/VIZ.git
 cd VIZ
-pip install -e ".[dev]"
-pytest tests/ -v
-python -m build
+uv sync --locked --extra dev
+uv run --locked --extra dev pytest tests/ -v
+uv run --locked --extra dev python -m build --no-isolation
+uv run --locked viz --help
 ```
+
+The build command creates an sdist and then builds the wheel from that sdist. `--no-isolation` uses the build frontend, setuptools and wheel versions installed from the lockfile; the backend versions are also pinned in `pyproject.toml`. CI and Release use these same commands.
+
+For a clean rebuild, close any process using the old environment, remove the generated `.venv/` directory, and run `uv sync --locked --extra dev` again. For an isolated check without replacing `.venv/`, set `UV_PROJECT_ENVIRONMENT` to an empty directory outside the checkout before running the commands above. Use `uv run` for project commands, or activate `.venv` before running the bare `python3` examples in the detailed documentation.
+
+The Dev Container uses the same setup through `.devcontainer/setup.sh`: it installs the pinned uv release when needed, syncs the lockfile into `.venv`, and installs system FFmpeg. VS Code uses `.venv/bin/python` with Pylance; the setup no longer installs Python packages or a separate type checker into the global environment.
+
+To update dependencies intentionally, change `pyproject.toml` when needed, run `uv lock --upgrade-package PACKAGE`, and review the lockfile diff. Update `.python-version` when changing the interpreter baseline. Rebuild, run the full test suite, and check the built wheel before committing the version configuration, lockfile and documentation together. A stale lockfile makes `--locked` fail instead of silently resolving new versions.
 
 Published package: [aaajiao-viz on PyPI](https://pypi.org/project/aaajiao-viz/)
 
-Runtime dependency: `Pillow>=9.0.0`. All math is pure Python stdlib (no NumPy). MP4 output requires system FFmpeg.
+Runtime dependency: `Pillow>=13.0.0` (the exact development version is locked). All math is pure Python stdlib (no NumPy). MP4 output requires system FFmpeg.
 
 ## License
 
