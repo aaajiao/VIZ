@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- The bundled font is Unifont-JP 18.0.02 (was 15.1.01). It adds 1,533 characters. Kana and a few Hangul letters are redrawn, so about four in five default images have a face that looks slightly different. ASCII, box-drawing characters and blocks are the same.
 - Develop and release with CPython 3.15.3, and use Ubuntu 26.04 in the dev container.
 
 ### Fixed

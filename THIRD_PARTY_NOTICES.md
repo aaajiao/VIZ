@@ -4,8 +4,8 @@ VIZ is MIT licensed (see `LICENSE`). It also contains the following third-party 
 
 ## GNU Unifont
 
-- File: `lib/assets/unifont_jp.otf` (Unifont-JP 15.1.01), unmodified
-- Copyright © 1998-2023 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller, Johnnie Weaver, David Corbett, Nils Moskopp, Rebecca Bettencourt, Minseo Lee, Ho-Seok Ee, et al.
+- File: `lib/assets/unifont_jp.otf` (Unifont-JP 18.0.02), unmodified
+- Copyright © 1998-2026 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller, Johnnie Weaver, David Corbett, Ælla Chiana Moskopp, Rebecca Bettencourt, Ho-Seok Ee, et al.
 - Source: https://unifoundry.com/unifont/
 - Licence: dual-licensed under the SIL Open Font License 1.1 and the GNU GPL version 2 or later with the GNU Font Embedding Exception. VIZ distributes it under the SIL Open Font License 1.1, see `LICENSES/OFL-1.1.txt`.
 
