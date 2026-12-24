@@ -1,7 +1,7 @@
 """
 SDF 形状效果 - SDF Shapes Effect
 
-实现多个 SDF 形状的平滑混合，类似 play.core/balls.js 的效果。
+实现多个 SDF 形状的平滑混合，类似 play.core 的 balls.js。
 
 原理:
     使用有符号距离场 (Signed Distance Functions) 定义多个几何形状，
@@ -16,8 +16,8 @@ SDF 形状效果 - SDF Shapes Effect
     5. 根据距离值选择字符和颜色
 
 参考:
-    - play.core/sdf.js - SDF 基础函数
-    - play.core/balls.js - 多球体融合效果
+    - play.core/src/modules/sdf.js - SDF 基础函数
+    - play.core/src/programs/sdf/balls.js - 多球体融合效果
 
 用法::
 
@@ -47,8 +47,8 @@ from typing import Any
 from procedural.types import Context, Cell, Buffer
 from procedural.core.vec import Vec2
 from procedural.core.sdf import sd_box, sd_circle, sd_ring, op_smooth_union
-from procedural.core.mathx import clamp, map_range
-from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
+from procedural.core.mathx import clamp
+from procedural.palette import resolve_color
 from .base import BaseEffect
 
 __all__ = ["SDFShapesEffect"]

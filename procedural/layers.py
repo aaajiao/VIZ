@@ -31,11 +31,6 @@ Positions are sprite centres; both kinds draw with the bundled Unifont.
     # 颜文字精灵
     face = KaomojiSprite('bull', x=200, y=200)
     face.render(image, time=2.0)
-
-    # 批量渲染到图像
-    from procedural.layers import render_to_image
-    sprites = [text, face]
-    img = render_to_image(sprites, width=1080, height=1080, time=1.5)
 """
 
 import colorsys
@@ -43,7 +38,6 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-from PIL import Image
 
 try:
     from lib.kaomoji import pick_kaomoji
@@ -510,40 +504,3 @@ class KaomojiSprite(Sprite):
             align="left",
             margin=self.margin,
         )
-
-
-# === 批量渲染 (Batch Rendering) ===
-
-
-def render_to_image(sprites, width=1080, height=1080, time=0.0, bg_color=(0, 0, 0)):
-    """
-    将精灵列表渲染到新的 PIL Image - Render Sprites to Image
-
-    创建指定尺寸的画布，按顺序将所有精灵绘制上去。
-    精灵列表的顺序决定了渲染层级 (后面的精灵覆盖前面的)。
-
-    参数:
-        sprites: Sprite 列表 (TextSprite, KaomojiSprite 等)
-        width: 图像宽度 (默认 1080)
-        height: 图像高度 (默认 1080)
-        time: 当前时间 (秒)
-        bg_color: 背景色 RGB 元组 (默认黑色)
-
-    返回:
-        PIL Image 对象
-
-    示例::
-
-        sprites = [
-            TextSprite('HELLO', x=540, y=100, color='#ff0000'),
-            KaomojiSprite('bull', x=200, y=200, color='#00ff00'),
-        ]
-        img = render_to_image(sprites, width=1080, height=1080, time=1.5)
-        img.save('output.png')
-    """
-    image = Image.new("RGB", (width, height), bg_color)
-
-    for sprite in sprites:
-        sprite.render(image, time=time)
-
-    return image

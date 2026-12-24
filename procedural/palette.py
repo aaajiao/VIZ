@@ -1,5 +1,5 @@
 """
-ASCII 梯度和颜色映射 - play.core/palette.js 移植
+ASCII 梯度和颜色映射 - ASCII gradients and color mapping
 
 提供多种 ASCII 字符密度梯度和颜色方案，用于将数值映射到字符和颜色。
 

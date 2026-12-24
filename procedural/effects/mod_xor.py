@@ -27,13 +27,12 @@ with different moduli create complex interference textures.
     cell = mod_xor.main(80, 80, ctx, state)
 """
 
-import math
 from typing import Any
 
 from procedural.types import Context, Cell, Buffer
 from procedural.core.mathx import clamp, fract
 from procedural.core.noise import ValueNoise
-from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
+from procedural.palette import resolve_color
 from .base import BaseEffect
 
 __all__ = ["ModXorEffect"]

@@ -2,9 +2,8 @@
 
 import math
 import random
-import pytest
 
-from procedural.transforms import _resolve_animated_kwargs, TransformedEffect, rotate_uv, zoom
+from procedural.transforms import _resolve_animated_kwargs, TransformedEffect, rotate_uv
 from procedural.postfx import (
     postfx_scanlines,
     postfx_vignette,

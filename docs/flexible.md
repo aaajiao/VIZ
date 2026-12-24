@@ -34,17 +34,7 @@
 
 ### 预定义锚点（VAD_ANCHORS）
 
-系统预定义 34 种情绪：
-
-```
-joy         (+0.76, +0.48, +0.35)    fear        (-0.64, +0.72, -0.43)
-euphoria    (+0.90, +0.85, +0.60)    panic       (-0.80, +0.90, -0.60)
-calm        (+0.30, -0.60, +0.20)    anger       (-0.51, +0.42, +0.25)
-love        (+0.85, +0.35, +0.25)    rage        (-0.70, +0.80, +0.40)
-bull        (+0.70, +0.50, +0.40)    sadness     (-0.63, -0.27, -0.33)
-neutral     ( 0.00, -0.10,  0.00)    bear        (-0.60, +0.40, -0.30)
-...
-```
+系统预定义 34 种情绪，名称和 VAD 值见 [EMOTIONS.md](../skills/viz-ascii-art/references/EMOTIONS.md)。
 
 ### text_to_emotion()
 
@@ -205,7 +195,6 @@ class SceneSpec:
     layout_type: str            # random_scatter/grid_jitter/spiral/force_directed/preset
     kaomoji_count: int          # 颜文字数量（2-12）
     kaomoji_size_range: tuple   # 大小范围
-    kaomoji_mood: str           # 情绪类别
     has_central_kaomoji: bool   # 是否有中心大颜文字
     central_size: int           # 中心大小
 
@@ -261,7 +250,7 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
 | 调色板 | 程序化生成 | `generate_palette(seed, warmth, energy, saturation)` |
 | `_choose_kaomoji_count()` | 2-12 | base=4 + energy*4 |
 | `_choose_animations()` | floating, breathing, color_cycle | energy/arousal 概率 |
-| `_choose_text_elements()` | 8 组情绪词池 | valence × arousal |
+| `_choose_text_elements()` | 7 组情绪词池 | valence × arousal |
 | `_choose_bg_fill_spec()` | 13 effect × 0-2 transform × 0-1 postfx × 0-1 mask | 各层均匀随机，独立程序化调色板 |
 
 详见 [box_chars.md](box_chars.md) 获取完整的字符集和梯度参考。
@@ -449,31 +438,20 @@ if content_has_data(content):
 
 | 内容字段 | 放置策略 |
 |----------|----------|
-| `headline` | 5 种位置概率分布（中上、中央、底部、左上角、偏移中央） |
+| `headline` | 5 种位置概率分布（中上、中央、底部、左上角、右下角） |
 | `metrics` | 聚集或散布放置，右下偏多 |
 | `timestamp` | 4 种角落/底部位置 |
 | `vocabulary.ambient_words` | 随机散布到 `text_elements` 中 |
 
-SceneSpec 新增字段：`content_headline`, `content_metrics`, `content_timestamp`, `content_body`, `kaomoji_mood_overrides`。
+SceneSpec 新增字段：`content_headline`, `content_metrics`, `content_timestamp`, `kaomoji_mood_overrides`。
 
 ---
 
 ## 8. Vocabulary Overrides — 视觉词汇覆盖
 
-`lib/vocabulary.py`
+`lib/content.py::make_content()`
 
-情感系统自动驱动所有视觉选择（粒子、颜文字、装饰）。AI 可通过 `vocabulary` 字段覆盖任意部分。
-
-```python
-from lib.vocabulary import get_vocabulary
-
-# 纯覆盖模式——不传则为空
-vocab = get_vocabulary({"particles": "$€¥₿↑↓", "kaomoji_moods": ["euphoria", "excitement"]})
-# → {'particles': '$€¥₿↑↓', 'kaomoji_moods': ['euphoria', 'excitement']}
-
-vocab = get_vocabulary()
-# → {}
-```
+情感系统自动驱动所有视觉选择（粒子、颜文字、装饰）。AI 可通过 `vocabulary` 字段覆盖任意部分，字段含义见 [ai-integration.md](ai-integration.md#视觉词汇覆盖-vocabulary-overrides)。
 
 ### Vocabulary 如何影响渲染
 

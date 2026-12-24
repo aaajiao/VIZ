@@ -1,5 +1,5 @@
 """
-有符号距离场 (Signed Distance Functions) - play.core/sdf.js 风格
+有符号距离场 (Signed Distance Functions) - 参考 play.core v1.1 src/modules/sdf.js
 
 SDF 是程序化图形的核心技术：每个函数返回点到形状的最短距离。
 正值 = 形状外部，负值 = 形状内部，0 = 恰好在边界上。

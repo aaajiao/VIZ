@@ -1,7 +1,7 @@
 """
 Procedural Visualization System - 程序化可视化系统
 
-基于 play.core 数学原语的 ASCII 艺术生成框架。
+基于 play.core v1.1 (https://github.com/ertdfgcvb/play.core/tree/v1.1) 数学原语的 ASCII 艺术生成框架。
 提供类型系统、参数化、效果引擎和渲染管线。
 
 Public API::

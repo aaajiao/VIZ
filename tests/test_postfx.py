@@ -1,6 +1,5 @@
 """test procedural/postfx.py - post-processing FX chain"""
 
-import pytest
 
 from procedural.postfx import (
     postfx_threshold,
@@ -295,7 +294,6 @@ class TestColorShift:
 
     def test_colors_stay_in_range(self):
         """All color values should remain in 0-255"""
-        buf = make_buffer(4, 4, fg=(255, 0, 128))
         for shift in [0.1, 0.25, 0.5, 0.75]:
             b = make_buffer(4, 4, fg=(255, 0, 128))
             postfx_color_shift(b, hue_shift=shift)

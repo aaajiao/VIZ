@@ -451,6 +451,3 @@ def build_decoration_sprites(
     )
 
     return builder(ctx)
-
-
-DECORATION_STYLES = list(DECO_BUILDERS.keys())

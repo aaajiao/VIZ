@@ -114,7 +114,7 @@ Everything is driven by the **VAD emotion model** (Valence-Arousal-Dominance). 3
 
 Every seed generates a **unique 16-color palette procedurally**. Named color schemes (heat/rainbow/cool/matrix/plasma/ocean/fire/default) are available as Director Mode overrides.
 
-**8 style presets** shape the overall visual character: `geometric` / `organic` / `retro` / `psychedelic` / `minimal` / `brutal` / `ethereal` / `glitch`. Pass via `"style"` in stdin JSON or let the grammar pick based on emotion.
+**8 style presets** shape the overall visual character: `geometric` / `organic` / `retro` / `psychedelic` / `minimal` / `brutal` / `ethereal` / `glitch`. Pass one via `"style"` in stdin JSON or `--style`.
 
 Combinatorial space: 17 effects x 86 variants x 9 transforms x 7 postfx x 6 masks x 73 gradients x 8 decorations x bg_fill combos x per-seed palette x 8 style presets x continuous params = effectively infinite.
 
@@ -170,7 +170,7 @@ Details in [docs/composition.md](https://github.com/aaajiao/VIZ/blob/main/docs/c
 
 ```
 viz.py                          # Single CLI entry
-lib/                            # Shared: kaomoji, content, box-drawing chars, vocabulary
+lib/                            # Shared: kaomoji, content, text drawing, box-drawing chars
 procedural/
   engine.py                     # Render orchestrator (auto-scaled buffer -> output)
   effects/                      # 17 pluggable effects + 86 structural variants
@@ -191,10 +191,11 @@ skills/viz-ascii-art/           # AgentSkills integration
 |-----|---------|
 | [ai-integration.md](https://github.com/aaajiao/VIZ/blob/main/docs/ai-integration.md) | **Start here.** JSON protocol, capabilities, examples |
 | [flexible.md](https://github.com/aaajiao/VIZ/blob/main/docs/flexible.md) | VAD model, grammar, SceneSpec |
-| [composition.md](https://github.com/aaajiao/VIZ/blob/main/docs/composition.md) | Transforms, masks, PostFX, variants |
-| [effects.md](https://github.com/aaajiao/VIZ/blob/main/docs/effects.md) | 17 effects with params |
+| [composition.md](https://github.com/aaajiao/VIZ/blob/main/docs/composition.md) | How transforms, masks, PostFX and background fill work |
+| [effects.md](https://github.com/aaajiao/VIZ/blob/main/docs/effects.md) | How the 17 effects work |
 | [kaomoji.md](https://github.com/aaajiao/VIZ/blob/main/docs/kaomoji.md) | 22 moods, 330 faces |
 | [box_chars.md](https://github.com/aaajiao/VIZ/blob/main/docs/box_chars.md) | 73 gradients, 37 charsets |
+| [Option reference](https://github.com/aaajiao/VIZ/tree/main/skills/viz-ascii-art/references) | Every name, parameter, default and range: emotions, effects, composition, visual options, styles |
 
 ## Development
 
@@ -228,4 +229,4 @@ MIT - see [LICENSE](https://github.com/aaajiao/VIZ/blob/main/LICENSE). The bundl
 ## Reference
 
 - [play.ertdfgcvb.xyz](https://play.ertdfgcvb.xyz) - Inspiration
-- [play.core](https://github.com/ertdfgcvb/play.core) - Core reference
+- [play.core v1.1](https://github.com/ertdfgcvb/play.core/tree/v1.1) - Core reference

@@ -67,11 +67,9 @@ class SceneSpec:
     # 布局
     layout_type: str = "random_scatter"
     layout_count: int = 6
-    layout_params: dict[str, Any] = field(default_factory=dict)
 
     # 颜文字配置
     kaomoji_count: int = 6
-    kaomoji_mood: str = "neutral"
     kaomoji_size_range: tuple[int, int] = (100, 200)
 
     # 中心颜文字
@@ -109,7 +107,6 @@ class SceneSpec:
     content_headline: str | None = None
     content_metrics: list[str] = field(default_factory=list)
     content_timestamp: str | None = None
-    content_body: str | None = None
     kaomoji_mood_overrides: list[str] | None = None
 
     # 域变换 (Domain transforms)
@@ -271,9 +268,6 @@ class VisualGrammar:
 
         # === 文字元素 ===
         spec.text_elements = self._choose_text_elements(valence, arousal, energy)
-
-        # === 颜文字情绪 ===
-        spec.kaomoji_mood = self._choose_kaomoji_mood(valence, arousal, dominance)
 
         # === 程序化调色板 (每个 seed 独特配色) ===
         try:
@@ -941,43 +935,6 @@ class VisualGrammar:
 
         return elements
 
-    def _choose_kaomoji_mood(self, valence: float, arousal: float, dominance: float = 0.0) -> str:
-        """
-        根据 VAD 三维空间最近质心选择颜文字情绪类别
-
-        使用欧氏距离匹配最近情绪锚点，覆盖 20 种情绪。
-        """
-        centroids = {
-            "euphoria":      ( 0.8,  0.8,  0.5),
-            "happy":         ( 0.6,  0.0,  0.3),
-            "excitement":    ( 0.5,  0.7,  0.4),
-            "love":          ( 0.7,  0.2, -0.3),
-            "proud":         ( 0.5,  0.3,  0.8),
-            "relaxed":       ( 0.4, -0.6,  0.1),
-            "angry":         (-0.6,  0.7,  0.7),
-            "anxiety":       (-0.4,  0.6, -0.4),
-            "fear":          (-0.7,  0.7, -0.7),
-            "panic":         (-0.8,  0.9, -0.3),
-            "sad":           (-0.5, -0.4, -0.3),
-            "lonely":        (-0.6, -0.5, -0.6),
-            "disappointed":  (-0.4, -0.3,  0.0),
-            "confused":      ( 0.0,  0.3, -0.3),
-            "surprised":     ( 0.1,  0.9, -0.2),
-            "thinking":      ( 0.0, -0.3,  0.4),
-            "embarrassed":   (-0.2,  0.3, -0.6),
-            "bored":         (-0.1, -0.7,  0.0),
-            "sleepy":        ( 0.1, -0.8, -0.3),
-            "neutral":       ( 0.0,  0.0,  0.0),
-        }
-        best_mood = "neutral"
-        best_dist = float("inf")
-        for mood, (cv, ca, cd) in centroids.items():
-            dist = (valence - cv) ** 2 + (arousal - ca) ** 2 + (dominance - cd) ** 2
-            if dist < best_dist:
-                best_dist = dist
-                best_mood = mood
-        return best_mood
-
     def place_content(self, spec, content, visual_params):
         """
         在场景中放置内容数据 - Place content data in scene
@@ -996,7 +953,6 @@ class VisualGrammar:
         spec.content_headline = content.get("headline")
         spec.content_metrics = content.get("metrics", [])
         spec.content_timestamp = content.get("timestamp")
-        spec.content_body = content.get("body")
         # Override from vocabulary if present
         vocab = content.get("vocabulary", {})
         if vocab.get("kaomoji_moods"):
@@ -1010,7 +966,6 @@ class VisualGrammar:
 
         # Add content text elements through the grammar system
         energy = visual_params.get("energy", 0.5)
-        warmth = visual_params.get("warmth", 0.5)
 
         # Headline placement (probabilistic position)
         if spec.content_headline:
@@ -1307,24 +1262,6 @@ class VisualGrammar:
         return result
 
     # === 背景填充 / 颜色方案 产生式规则 ===
-
-    def _choose_color_scheme(self, warmth: float, energy: float) -> str:
-        """选择颜色方案 - Choose color scheme based on warmth"""
-        if warmth > 0.7:
-            weights = {
-                "fire": 0.35, "heat": 0.30, "plasma": 0.20, "rainbow": 0.15,
-            }
-        elif warmth > 0.3:
-            weights = {
-                "plasma": 0.28, "rainbow": 0.25, "heat": 0.20,
-                "ocean": 0.15, "cool": 0.12,
-            }
-        else:
-            weights = {
-                "cool": 0.30, "ocean": 0.28, "matrix": 0.22,
-                "plasma": 0.15, "rainbow": 0.05,
-            }
-        return self._weighted_choice(weights)
 
     def _choose_bg_fill_spec(
         self, energy: float, structure: float, warmth: float,

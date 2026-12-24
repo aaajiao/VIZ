@@ -72,9 +72,6 @@ def _gaussian(x: float) -> float:
 def _sigmoid(x: float) -> float:
     return 1.0 / (1.0 + math.exp(-clamp(x, -10.0, 10.0)))
 
-def _softplus(x: float) -> float:
-    return math.log(1.0 + math.exp(clamp(x, -10.0, 10.0)))
-
 def _sin_abs(x: float) -> float:
     """sin(|x|) - 产生对称的波纹"""
     return math.sin(abs(x))
@@ -242,59 +239,3 @@ class CPPNEffect(BaseEffect):
     def post(self, ctx: Context, buffer: Buffer, state: dict[str, Any]) -> None:
         """CPPN 不需要后处理"""
         pass
-
-
-def interpolate_cppns(
-    cppn_a: CPPNEffect,
-    cppn_b: CPPNEffect,
-    t: float,
-) -> CPPNEffect:
-    """
-    在两个 CPPN 之间插值权重，产生过渡效果
-
-    参数:
-        cppn_a: 起始 CPPN
-        cppn_b: 目标 CPPN
-        t: 插值因子 (0=A, 1=B)
-
-    返回:
-        权重被插值的新 CPPNEffect
-
-    注意:
-        两个 CPPN 必须有相同的架构 (num_hidden, layer_size)
-    """
-    if len(cppn_a.layers) != len(cppn_b.layers):
-        raise ValueError("CPPNs must have same architecture for interpolation")
-
-    # 创建一个新的 CPPN (复制 A 的结构)
-    result = CPPNEffect(
-        seed=cppn_a.seed,
-        num_hidden=cppn_a.num_hidden,
-        layer_size=cppn_a.layer_size,
-        use_radial=cppn_a.use_radial,
-        use_time=cppn_a.use_time,
-        color_mode=cppn_a.color_mode,
-    )
-
-    # 插值隐藏层权重
-    new_layers = []
-    for (wa, act_a), (wb, act_b) in zip(cppn_a.layers, cppn_b.layers):
-        new_weights = [
-            [wa[i][j] * (1 - t) + wb[i][j] * t
-             for j in range(len(wa[i]))]
-            for i in range(len(wa))
-        ]
-        # 选择激活函数: t < 0.5 用 A 的, 否则用 B 的
-        act = act_a if t < 0.5 else act_b
-        new_layers.append((new_weights, act))
-
-    result.layers = new_layers
-
-    # 插值输出层权重
-    result.output_weights = [
-        [cppn_a.output_weights[i][j] * (1 - t) + cppn_b.output_weights[i][j] * t
-         for j in range(len(cppn_a.output_weights[i]))]
-        for i in range(len(cppn_a.output_weights))
-    ]
-
-    return result

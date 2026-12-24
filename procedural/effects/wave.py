@@ -36,7 +36,7 @@ from typing import Any
 from procedural.types import Context, Cell, Buffer
 from procedural.core.mathx import clamp, mix
 from procedural.core.noise import ValueNoise
-from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
+from procedural.palette import resolve_color
 from .base import BaseEffect
 
 __all__ = ["WaveEffect"]
@@ -163,7 +163,6 @@ class WaveEffect(BaseEffect):
         amplitude = state["amplitude"]
         frequencies = state["frequencies"]
         speeds = state["speeds"]
-        color_scheme = state["color_scheme"]
         self_warp = state["self_warp"]
         noise_injection = state["noise_injection"]
         noise_fn = state["noise_fn"]

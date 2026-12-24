@@ -1,6 +1,5 @@
 """test lib/content.py - make_content, content_has_data"""
 
-import pytest
 from lib.content import make_content, content_has_data
 
 

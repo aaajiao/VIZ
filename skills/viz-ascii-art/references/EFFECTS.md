@@ -12,6 +12,8 @@ VIZ picks an effect at random per seed. Override it with the `effect` field:
 
 `params` go to that effect and win over `variant` values. A name the effect does not read is ignored with a warning. Without `effect`, VIZ picks one that reads the given params. `viz capabilities` lists all names and defaults under `effect_params`.
 
+Ranges cover what VIZ picks on its own. They are a guide, not a limit.
+
 ## Effects
 
 ### plasma
@@ -46,7 +48,7 @@ Best for: Panic, anger, intense negative emotions
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| intensity | 1.0 | 0.5-3.0 | Fire intensity and height (1.0 fills about half the image) |
+| intensity | 1.0 | 0.3-3.0 | Fire intensity and height: 1.0 fills about half the image, 3.0 about 80% |
 
 ---
 
@@ -154,7 +156,7 @@ Best for: Unique, seed-dependent artistic patterns. Every seed produces complete
 | layer_size | 8 | 4-16 | Neurons per layer; larger is slower |
 | use_radial | true | bool | Feed the distance from the center |
 | use_time | true | bool | Feed the time, so videos change |
-| color_mode | "hsv" | hsv/rgb | Colors when no scheme or palette is set |
+| color_mode | "hsv" | hsv/rgb | Colors when no `color_scheme` or `palette` is set |
 | seed | image seed | int | Network seed; fix it to keep one pattern |
 
 ---
@@ -172,8 +174,8 @@ Best for: Retro, nostalgic, chaotic/playful moods
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
 | cell_size | 6 | 4-12 | Grid cell size |
-| probability | 0.5 | 0.3-0.7 | Probability of \ vs / |
-| speed | 1.0 | 0.1-3.0 | Animation speed |
+| probability | 0.5 | 0.3-0.8 | Probability of \ vs / |
+| speed | 1.0 | 0.1-7.0 | Animation speed |
 
 ---
 
@@ -189,8 +191,8 @@ Best for: Organic complexity, contemplative moods
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| density | 0.4 | 0.3-0.7 | Initial fill ratio |
-| speed | 5.0 | 1.0-15.0 | Generations per second |
+| density | 0.4 | 0.1-0.8 | Initial fill ratio |
+| speed | 5.0 | 1.0-20.0 | Generations per second |
 | wrap | true | bool | Toroidal (wrapping) topology |
 
 ---
@@ -207,9 +209,9 @@ Best for: Futuristic, technical aesthetics
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| R1 | 1.0 | 0.5-3.0 | Minor radius (cross-section) |
-| R2 | 2.0 | 1.0-5.0 | Major radius (ring distance) |
-| rotation_speed | 1.0 | 0.1-5.0 | Rotation speed |
+| R1 | 1.0 | 0.1-3.0 | Minor radius (cross-section) |
+| R2 | 2.0 | 0.05-5.0 | Major radius (ring distance) |
+| rotation_speed | 1.0 | 0.1-7.0 | Rotation speed |
 | light_x | 0.0 | -1-1 | Light direction X |
 | light_y | 1.0 | -1-1 | Light direction Y |
 | light_z | -1.0 | -1-1 | Light direction Z |
@@ -237,7 +239,7 @@ Best for: Mathematical, abstract, high-energy visuals
 | modulus | 16 | 2-64 | Base modulus value |
 | operation | "xor" | xor/and/or | Bitwise operation |
 | layers | 1 | 1-3 | Number of stacked layers |
-| speed | 0.5 | 0.1-2.0 | Animation speed |
+| speed | 0.5 | 0.1-7.0 | Animation speed |
 | zoom | 1.0 | 0.5-3.0 | Coordinate zoom |
 | distortion | 0.0 | 0.0-1.0 | Coordinate noise distortion |
 
@@ -258,7 +260,7 @@ Best for: Geometric, tech aesthetics, structured moods
 | rotation_speed_x | 0.7 | 0.0-3.0 | X-axis rotation speed |
 | rotation_speed_y | 1.0 | 0.0-3.0 | Y-axis rotation speed |
 | rotation_speed_z | 0.3 | 0.0-3.0 | Z-axis rotation speed |
-| scale | 0.3 | 0.1-0.5 | Cube scale factor |
+| scale | 0.3 | 0.1-0.8 | Cube scale factor |
 | edge_thickness | 0.015 | 0.005-0.05 | Edge line thickness |
 | vertex_noise | 0.0 | 0.0-1.0 | Vertex displacement noise |
 | morph | 0.0 | 0.0-1.0 | Shape morphing factor |
@@ -279,7 +281,7 @@ Best for: Psychedelic, hypnotic, colorful aesthetics
 |-------|---------|-------|-------------|
 | arms | 3 | 1-8 | Number of spiral arms |
 | tightness | 0.5 | 0.1-2.0 | Spiral compression |
-| speed | 1.0 | 0.1-3.0 | Animation speed |
+| speed | 1.0 | 0.1-7.0 | Animation speed |
 | chroma_offset | 0.1 | 0.0-0.3 | Chromatic aberration strength |
 | distortion | 0.0 | 0.0-1.0 | Polar noise distortion |
 | multi_center | 1 | 1-4 | Number of spiral centers |
@@ -299,9 +301,9 @@ Best for: Dreamy, soft, organic visuals
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
 | warp_amount | 0.4 | 0.1-1.0 | Displacement magnitude |
-| warp_freq | 0.03 | 0.01-0.1 | Base warping frequency |
+| warp_freq | 0.03 | 0.01-0.15 | Base warping frequency |
 | iterations | 2 | 1-3 | Warp iterations |
-| speed | 0.5 | 0.1-2.0 | Animation speed |
+| speed | 0.5 | 0.1-7.0 | Animation speed |
 
 ---
 
@@ -317,8 +319,8 @@ Best for: Meditative, calm, passive observation
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| spawn_rate | 0.3 | 0.1-0.8 | Particle spawn probability and height of the dunes |
-| gravity_speed | 2 | 1-5 | How fast the sand falls |
+| spawn_rate | 0.3 | 0.05-0.8 | Particle spawn probability and height of the dunes |
+| gravity_speed | 2 | 1-5 | How fast the sand falls (updates per 1/15 s) |
 | particle_types | 2 | 1-3 | Distinct color types |
 
 ---
@@ -355,9 +357,9 @@ Best for: Energetic, excited, joyful moods
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| attractor_count | 4 | 2-8 | Moving wave sources |
-| frequency | 0.5 | 0.1-2.0 | Wave frequency (1.0 = six waves across the short side) |
-| speed | 1.0 | 0.1-3.0 | Attractor movement speed |
+| attractor_count | 4 | 1-8 | Moving wave sources |
+| frequency | 0.5 | 0.05-2.0 | Wave frequency (1.0 = six waves across the short side) |
+| speed | 1.0 | 0.1-7.0 | Attractor movement speed (1.0 = at most a tenth of the short side per second) |
 | bounce | true | bool | Bounce vs. wrap at edges |
 
 ---

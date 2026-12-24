@@ -25,11 +25,10 @@ Unicode 制图符号和半图形字符库，穿透整个管线——从底层 AS
 
 | 文件 | 职责 |
 |---|---|
-| `lib/box_chars.py` | 中央字符库：字符集、梯度、边框、情绪选取 API（**唯一数据源**） |
+| `lib/box_chars.py` | 中央字符库：字符集、梯度、边框（**唯一数据源**） |
 | `procedural/palette.py` | 从 box_chars 导入 `GRADIENTS` 为 `ASCII_GRADIENTS`，提供颜色函数 |
 | `procedural/flexible/grammar.py` | 从 box_chars 导入 `CHARSETS`/`BORDER_SETS`，文法规则中的字符选择 |
-| `procedural/flexible/pipeline.py` | 装饰精灵渲染（frame、grid_lines、circuit） |
-| `lib/effects.py` | 粒子字符集（10 种命名集） |
+| `procedural/flexible/decorations.py` | 装饰精灵（frame、grid_lines、circuit 等） |
 
 ---
 
@@ -47,11 +46,11 @@ Unicode 制图符号和半图形字符库，穿透整个管线——从底层 AS
 | Mixed | `cp437_box` | 完整 CP437 制图符号 |
 
 ```python
-from lib.box_chars import get_charset
-chars = get_charset("box_light")   # -> "─│┌┐└┘├┤┬┴┼"
+from lib.box_chars import CHARSETS
+chars = CHARSETS["box_light"]   # -> "─│┌┐└┘├┤┬┴┼"
 ```
 
-Run `viz capabilities --format json` for the complete list of all 37 charset definitions.
+全部 37 个字符集见 `lib/box_chars.py`。
 
 ---
 
@@ -81,7 +80,7 @@ char = gradient[int(value * (len(gradient) - 1))]
 | 文字/排版 | 15 | `punctuation` | ` .',:";¡!¿?*%‰&#@█` |
 | 混合表现力 | 5 | `cyber` | ` ·-=≡░▒▓█` |
 
-Run `viz capabilities --format json` for the complete list of 73 gradients and all charset/border set definitions.
+全部名称见 [VISUAL_OPTIONS.md](../skills/viz-ascii-art/references/VISUAL_OPTIONS.md#ascii-gradients-73)。
 
 ### 在管线中的使用
 
@@ -114,25 +113,9 @@ bs = get_border_set("double")
 
 ---
 
-## 4. 情绪驱动的字符选取
-
-`get_chars_for_mood()` 根据三维参数 (energy, structure, warmth) 返回完整的字符调色板：
-
-```python
-from lib.box_chars import get_chars_for_mood
-palette = get_chars_for_mood(energy=0.8, structure=0.3, warmth=0.5)
-# -> {"gradient": "glitch", "decoration": [...], "particles": "...",
-#     "border": "double", "fill": "blocks_ultra"}
-```
-
-8 种字符调色板按情绪维度组织（calm_structured, calm_organic, energetic_structured, energetic_chaotic, warm_gentle, cold_sharp, data_dense, minimal），15% 概率随机变异增加多样性。
-
----
-
-## 5. 装饰与粒子
+## 4. 装饰与粒子
 
 Grammar 从 `CHARSETS`/`BORDER_SETS` 构建装饰字符池和粒子字符池：
 
 - **装饰字符** (`_choose_decoration_chars()`): 70+ 种组合，按 energy/structure/warmth 分为 8 个池
 - **粒子字符** (`_choose_particle_chars()`): 30+ 组字符，7 个池（经典/几何/box/方块/盲文/星星/箭头）
-- **命名粒子集** (`lib/effects.py`): 10 种（data, hex, binary, box, blocks, dots, braille, geometric, cross, mixed）

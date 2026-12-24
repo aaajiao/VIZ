@@ -34,7 +34,7 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 
 ## Architecture
 
-**Two-layer design**: `lib/` provides shared utilities (kaomoji, effects, text rendering), `procedural/` is the rendering engine.
+**Two-layer design**: `lib/` provides shared utilities (kaomoji, content, character data, text rendering), `procedural/` is the rendering engine.
 
 **Rendering pipeline** (the critical path):
 1. `viz.py generate` parses CLI args + stdin JSON -> calls `FlexiblePipeline`
@@ -82,7 +82,7 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 | Task | Location |
 |------|----------|
 | New CLI command | `viz.py` -> add subparser + command function |
-| New background effect | `procedural/effects/` + register in `__init__.py` EFFECT_REGISTRY + list its params in `params.py` EFFECT_PARAMS |
+| New background effect | `procedural/effects/` + register in `__init__.py` EFFECT_REGISTRY + list its params in `params.py` EFFECT_PARAMS + a table in the skill's `EFFECTS.md` |
 | Color scheme | `procedural/palette.py` -> `COLOR_SCHEMES` + `generate_palette()` + color functions |
 | Style preset | `procedural/style_presets.py` -> `STYLE_PRESETS` dict |
 | ASCII gradient | `lib/box_chars.py` -> `GRADIENTS` (single source; `palette.py` re-exports as `ASCII_GRADIENTS`) |
@@ -102,8 +102,9 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 | New effect variant | `procedural/effects/variants.py` -> VARIANT_REGISTRY dict |
 | Composition mode | `viz.py` -> `_VALID_COMPOSITION_MODES` + `procedural/flexible/grammar.py` -> `_choose_composition_mode()` |
 | New layout/decoration/blend mode | `viz.py` -> `_VALID_LAYOUTS` / `_VALID_DECORATIONS` / `_VALID_BLEND_MODES` (capabilities, argparse, validation auto-sync) |
+| Names, parameters, defaults and ranges in the docs | `skills/viz-ascii-art/references/`: the only written copy. `docs/` explains how things work and links to it; `TestDocs` in `tests/test_overrides.py` checks every table against the code |
 | Background fill logic | `procedural/bg_fill.py` -> `bg_fill()` |
-| Background fill grammar | `procedural/flexible/grammar.py` -> `_choose_bg_fill_spec()`, `_choose_color_scheme()` |
+| Background fill grammar | `procedural/flexible/grammar.py` -> `_choose_bg_fill_spec()` |
 
 ## Adding a New Effect
 
@@ -145,4 +146,4 @@ The `v*` tag triggers `.github/workflows/release.yml`: check that the tag matche
 
 ## Further Reference
 
-Detailed docs in `docs/`: `ai-integration.md` (start here), `flexible.md`, `effects.md`, `composition.md`, `kaomoji.md`, `box_chars.md`.
+Detailed docs in `docs/`: `ai-integration.md` (start here), `flexible.md`, `effects.md`, `composition.md`, `kaomoji.md`, `box_chars.md`. Option reference in `skills/viz-ascii-art/references/`.

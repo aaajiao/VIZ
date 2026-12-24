@@ -73,14 +73,6 @@ class TestRenderFrame:
         img2 = engine.render_frame(effect, time=0.0, seed=42)
         assert img1.tobytes() == img2.tobytes()
 
-    def test_different_seeds_produce_different_images(self):
-        engine = Engine(internal_size=(16, 16), output_size=(64, 64))
-        effect = SimpleTestEffect()
-        img1 = engine.render_frame(effect, time=0.0, seed=42)
-        img2 = engine.render_frame(effect, time=0.0, seed=99)
-        # Simple test effect is deterministic based on position, not seed
-        # but params or rng-dependent effects would differ
-
     def test_with_params(self):
         engine = Engine(internal_size=(16, 16), output_size=(64, 64))
         effect = SimpleTestEffect()

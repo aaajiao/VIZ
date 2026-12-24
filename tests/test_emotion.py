@@ -1,6 +1,5 @@
 """test procedural/flexible/emotion.py - EmotionVector, text_to_emotion, VAD_ANCHORS"""
 
-import math
 import pytest
 from procedural.flexible.emotion import (
     EmotionVector,

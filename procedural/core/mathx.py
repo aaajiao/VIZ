@@ -1,5 +1,5 @@
 """
-GLSL 风格数学函数 - play.core/num.js 移植
+GLSL 风格数学函数 - 移植自 play.core v1.1 src/modules/num.js
 
 提供 clamp, mix, smoothstep, map_range 等着色器常用数学工具。
 纯 Python 实现，无 NumPy 依赖。

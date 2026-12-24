@@ -1,18 +1,16 @@
 """
-Kaomoji Rendering Module
-颜文字渲染模块
+Kaomoji Selection Module
+颜文字选取模块
 
-提供 ASCII 颜文字绘制和分类功能。
-数据统一从 kaomoji_data.py 导入，不再硬编码。
+按情绪选颜文字，数据在 kaomoji_data.py，绘制在 lib/text.py。
 
-渲染策略::
+选取顺序::
 
-    1. 精确匹配: mood 在 KAOMOJI_SINGLE 中有直接 key → 用单行渲染
-    2. 多行匹配: mood 在 KAOMOJI_MULTILINE 中有直接 key → 用多行渲染
+    1. 精确匹配: mood 在 KAOMOJI_SINGLE 中有直接 key → 单行颜文字
+    2. 多行匹配: mood 在 KAOMOJI_MULTILINE 中有直接 key → 多行颜文字
     3. 父类兜底: 通过 MOOD_CATEGORIES 解析到 bull/bear/neutral
 """
 
-from PIL import ImageDraw
 import random
 
 from lib.kaomoji_data import (
@@ -20,9 +18,6 @@ from lib.kaomoji_data import (
     KAOMOJI_MULTILINE,
     MOOD_CATEGORIES,
 )
-from lib.fonts import get_font
-
-ASCII_KAOMOJI = KAOMOJI_MULTILINE
 
 
 def pick_kaomoji(mood, rng=None):
@@ -52,97 +47,6 @@ def pick_kaomoji(mood, rng=None):
     return ""
 
 
-def draw_kaomoji(draw, x, y, mood, color, outline_color, size=1, rng=None, art=None):
-    """
-    绘制颜文字（支持单行和多行格式）
-
-    参数:
-        draw: PIL ImageDraw 对象
-        x: 左上角 X 坐标
-        y: 左上角 Y 坐标
-        mood: 情绪类型 ('happy', 'love', 'sad', 'angry', 'bull', 'bear', ...)
-        color: 主颜色 (RGB 元组或十六进制字符串)
-        outline_color: 轮廓颜色 (RGB 元组或十六进制字符串)
-        size: 缩放大小 (默认 1)
-        rng: random.Random 对象 (可选，用于可复现性)
-        art: pick_kaomoji() 选好的颜文字 (可选，给定时不再随机选择)
-    """
-    # 转换颜色格式（如果是十六进制字符串）
-    if isinstance(color, str):
-        color = _hex_to_rgb(color)
-    if isinstance(outline_color, str):
-        outline_color = _hex_to_rgb(outline_color)
-
-    font_size = min(200, max(1, 10 * size))
-    font = get_font(font_size)
-
-    if art is None:
-        art = pick_kaomoji(mood, rng)
-
-    if isinstance(art, str):
-        _draw_single_line(draw, x, y, art, color, outline_color, font, size)
-    else:
-        _draw_multiline(draw, x, y, art, color, outline_color, font, size)
-
-
-def _draw_single_line(draw, x, y, text, color, outline_color, font, size):
-    """渲染单行颜文字"""
-    outline_offset = max(1, min(4, 2 * size))
-    for offset_x in range(-outline_offset, outline_offset + 1):
-        for offset_y in range(-outline_offset, outline_offset + 1):
-            if offset_x != 0 or offset_y != 0:
-                draw.text(
-                    (x + offset_x, y + offset_y),
-                    text,
-                    fill=outline_color,
-                    font=font,
-                )
-
-    bold_range = min(size, 4)
-    for dx in range(bold_range):
-        for dy in range(bold_range):
-            draw.text((x + dx, y + dy), text, fill=color, font=font)
-
-
-def _draw_multiline(draw, x, y, kaomoji_lines, color, outline_color, font, size):
-    """渲染多行颜文字"""
-    line_height = max(12, int(10 * size * 1.2))
-    outline_offset = max(1, min(4, 2 * size))
-
-    for line_idx, line_text in enumerate(kaomoji_lines):
-        current_y = y + line_idx * line_height
-
-        for offset_x in range(-outline_offset, outline_offset + 1):
-            for offset_y in range(-outline_offset, outline_offset + 1):
-                if offset_x != 0 or offset_y != 0:
-                    draw.text(
-                        (x + offset_x, current_y + offset_y),
-                        line_text,
-                        fill=outline_color,
-                        font=font,
-                    )
-
-        bold_range = min(size, 4)
-        for dx in range(bold_range):
-            for dy in range(bold_range):
-                draw.text((x + dx, current_y + dy), line_text, fill=color, font=font)
-
-
-def get_moods_by_category(category):
-    """
-    获取指定分类下的所有情绪
-
-    参数:
-        category: 分类名称 ('bull', 'bear', 'neutral')
-
-    返回:
-        情绪列表
-    """
-    if category in MOOD_CATEGORIES:
-        return MOOD_CATEGORIES[category]
-    return MOOD_CATEGORIES.get("neutral", [])
-
-
 def _normalize_mood(mood):
     """
     将任意情绪名称规范化为标准父类
@@ -168,17 +72,3 @@ def _normalize_mood(mood):
             return category
 
     return "neutral"
-
-
-def _hex_to_rgb(hex_color):
-    """
-    将十六进制颜色转换为 RGB 元组
-
-    参数:
-        hex_color: 十六进制颜色字符串 (如 '#FF0000')
-
-    返回:
-        RGB 元组 (如 (255, 0, 0))
-    """
-    hex_color = hex_color.lstrip("#")
-    return tuple(int(hex_color[i : i + 2], 16) for i in (0, 2, 4))

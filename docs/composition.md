@@ -1,6 +1,6 @@
 # Effect Composition System（效果合成系统）
 
-> For AI agent usage examples, see `skills/viz-ascii-art/references/COMPOSITION.md`.
+这里讲合成系统怎么工作。变换、后处理、遮罩、变体的名称、参数、默认值和范围只写在一处：[COMPOSITION.md](../skills/viz-ascii-art/references/COMPOSITION.md)，测试会核对它和代码一致。
 
 效果合成系统为视觉输出提供四层可组合的结构变换，将基础效果从有限集合扩展到无限连续的视觉空间。
 
@@ -59,33 +59,13 @@ The composition system provides four composable layers of structural transformat
 
 坐标变换函数将像素坐标归一化为 UV `[0,1]` 后做几何变换，再转回像素坐标传给内部效果的 `main()` 方法。变换按列表顺序依次链式应用。
 
-### TRANSFORM_REGISTRY
-
-| 名称 | 说明 | 参数 |
-|------|------|------|
-| `mirror_x` | 水平镜像对称 | 无 |
-| `mirror_y` | 垂直镜像对称 | 无 |
-| `mirror_quad` | 四象限对称 | 无 |
-| `kaleidoscope` | N 折旋转对称 | `segments=6`, `cx=0.5`, `cy=0.5` |
-| `tile` | 平铺重复 | `cols=2`, `rows=2` |
-| `rotate` | 绕中心旋转 | `angle=0.0`, `cx=0.5`, `cy=0.5` |
-| `zoom` | 中心缩放 | `factor=2.0`, `cx=0.5`, `cy=0.5` |
-| `spiral_warp` | 螺旋域扭曲 | `twist=1.0`, `cx=0.5`, `cy=0.5` |
-| `polar_remap` | 笛卡尔转极坐标 | `cx=0.5`, `cy=0.5` |
-
-共 9 种变换，其中 6 种带连续参数。
+注册表是 `TRANSFORM_REGISTRY`，共 9 种，[名称和参数](../skills/viz-ascii-art/references/COMPOSITION.md#domain-transforms-9-auto-selected)。
 
 ### Animated Kwargs
 
 变换参数支持时间驱动动画（GIF/视频模式）。普通标量值原样传递；动画规格 dict 在每帧根据 `ctx.time` 求值。
 
-**三种动画模式：**
-
-| 模式 | 公式 | 用途 |
-|------|------|------|
-| `linear` | `base + time * speed` | 持续旋转/平移 |
-| `oscillate`（默认）| `base + amp * sin(time * speed * TAU)` | 呼吸/脉动 |
-| `ping_pong` | `base + amp * triangle(time * speed)` | 来回运动 |
+三种模式 `linear` / `oscillate` / `ping_pong` 的[公式](../skills/viz-ascii-art/references/COMPOSITION.md#animated-params)。
 
 `_resolve_animated_kwargs(kwargs, time)` 保证 time=0.0（静态 PNG）时输出与传统方式完全一致。
 
@@ -97,44 +77,11 @@ The composition system provides four composable layers of structural transformat
 
 空间遮罩为双效果合成提供逐像素的混合权重。`char_idx` 值 0-9 编码混合权重（0 = effect_a, 9 = effect_b）。
 
-### MASK_REGISTRY
+注册表是 `MASK_REGISTRY`，共 6 种，[名称、参数和默认值](../skills/viz-ascii-art/references/COMPOSITION.md#spatial-masks-6-auto-selected)。`mask` 字段和 `--mask` 里的参数名不带前缀，传到遮罩类时加上 `mask_`（`MASK_PARAMS`）。
 
-| 名称 | 说明 | 专用参数 |
-|------|------|----------|
-| `horizontal_split` | 上下分割 | — |
-| `vertical_split` | 左右分割 | — |
-| `diagonal` | 对角分割 | `mask_angle` |
-| `radial` | 径向渐变 | `mask_center_x`, `mask_center_y`, `mask_radius`, `mask_invert` |
-| `noise` | 噪声有机斑块 | `mask_noise_scale`, `mask_noise_octaves`, `mask_threshold`, `mask_seed_offset` |
-| `sdf` | SDF 几何形状 | `mask_sdf_shape`, `mask_sdf_size`, `mask_sdf_thickness`, `mask_invert` |
+明确指定 `mask` 时，没写的参数用默认值。只指定 `composition` 时，遮罩参数由文法按 seed 生成。
 
-**参数默认值：**
-
-| 参数 | 默认值 |
-|------|--------|
-| `mask_split`（三种分割遮罩） | 0.5 |
-| `mask_softness` | 分割 0.1，`diagonal` / `radial` / `noise` 0.15，`sdf` 0.05 |
-| `mask_anim_speed` | 0.0（静止） |
-| `mask_angle` | 0.0 |
-| `mask_center_x` / `mask_center_y` | 0.5 |
-| `mask_radius` | 0.5 |
-| `mask_invert` | false |
-| `mask_noise_scale` / `mask_noise_octaves` / `mask_threshold` / `mask_seed_offset` | 0.05 / 3 / 0.5 / 777 |
-| `mask_sdf_shape` / `mask_sdf_size` / `mask_sdf_thickness` | circle（可选 box、ring）/ 0.3 / 0.05 |
-
-在 `mask` 字段和 `--mask` 里可以省掉 `mask_` 前缀：`radial:center_x=0.5,radius=0.3`。明确指定 `mask` 时，没写的参数用上面的默认值。只指定 `composition` 时，遮罩参数由文法按 seed 生成。
-
-### Mask Animation
-
-当 `mask_anim_speed > 0` 且 `ctx.time > 0` 时（写法：`"mask": "radial:radius=0.4,anim_speed=1.0"`）：
-
-| 遮罩 | 动画效果 |
-|------|---------|
-| `horizontal_split` / `vertical_split` | 分割线扫动 |
-| `diagonal` | 对角线旋转 |
-| `radial` | 径向边界脉动 |
-| `noise` | 有机形态漂移 |
-| `sdf` | 几何形状脉动 |
+`mask_anim_speed > 0` 且 `ctx.time > 0` 时边界会动，写法是 `"mask": "radial:radius=0.4,anim_speed=1.0"`。
 
 ---
 
@@ -144,19 +91,7 @@ The composition system provides four composable layers of structural transformat
 
 缓冲区级别的后处理效果，在 `effect.post()` 之后、`buffer_to_image()` 之前执行。操作 Cell 网格（不是像素图像）。
 
-### POSTFX_REGISTRY
-
-| 名称 | 说明 | 参数 | 动画参数 |
-|------|------|------|----------|
-| `threshold` | 二值化 | `threshold=0.5` | — |
-| `invert` | 反转 char_idx 和颜色 | 无 | — |
-| `edge_detect` | Sobel 边缘检测 | 无 | — |
-| `scanlines` | 水平扫描线 | `spacing=4`, `darkness=0.3` | `scroll_speed` |
-| `vignette` | 暗角 | `strength=0.5` | `pulse_speed`, `pulse_amp` |
-| `pixelate` | 像素化 | `block_size=4` | `pulse_speed`, `pulse_amp` |
-| `color_shift` | 色相偏移 | `hue_shift=0.1` | `drift_speed` |
-
-共 7 种后处理效果，其中 4 种支持时间动画。链内顺序有意义。每种效果独立概率启用（2^7 = 128 种开关组合）。
+注册表是 `POSTFX_REGISTRY`，共 7 种，其中 4 种支持时间动画，[名称和参数](../skills/viz-ascii-art/references/COMPOSITION.md#postfx-chain-7-auto-selected)。链内顺序有意义。
 
 ### 输出滤镜
 
@@ -170,21 +105,7 @@ The composition system provides four composable layers of structural transformat
 
 为基础效果提供命名参数预设。文法系统按权重选择变体，然后在范围内均匀采样具体参数值。共 17 个效果 x 86 个命名变体。
 
-Run `viz capabilities --format json` for the complete variant listing with all parameter ranges.
-
-### Deformation Parameters
-
-部分效果支持额外的形变参数（由变体注入或直接设置）：
-
-| 效果 | 形变参数 | 范围 |
-|------|----------|------|
-| `donut` | `surface_noise`, `asymmetry_x`, `asymmetry_y`, `twist`, `count`, `ring_offset` | 0.0-2.0 |
-| `wireframe_cube` | `vertex_noise`, `morph` | 0.0-1.0 |
-| `plasma` | `self_warp`, `noise_injection` | 0.0-1.0 |
-| `wave` | `self_warp`, `noise_injection` | 0.0-1.0 |
-| `moire` | `distortion`, `multi_center` (1-4) | 0.0-1.0 |
-| `chroma_spiral` | `distortion`, `multi_center` (1-4) | 0.0-1.0 |
-| `mod_xor` | `distortion` | 0.0-1.0 |
+[变体名称](../skills/viz-ascii-art/references/COMPOSITION.md#structural-variants-86-named-auto-selected)。变体只是一组参数范围，`params` 里给的值优先于变体的值。
 
 ---
 
@@ -214,15 +135,7 @@ Run `viz capabilities --format json` for the complete variant listing with all p
 
 `procedural/compositor.py`
 
-当文法选择叠加效果（overlay）时，系统支持五种合成模式：
-
-| 模式 | 实现 | 说明 |
-|------|------|------|
-| `blend` | `CompositeEffect` | 标准颜色混合（ADD/SCREEN/OVERLAY/MULTIPLY） |
-| `masked_split` | `MaskedCompositeEffect` | 空间分割遮罩（`horizontal_split` / `vertical_split` / `diagonal`） |
-| `radial_masked` | `MaskedCompositeEffect` | 径向遮罩（`radial`） |
-| `noise_masked` | `MaskedCompositeEffect` | 噪声遮罩（`noise`） |
-| `sdf_masked` | `MaskedCompositeEffect` | SDF 几何遮罩（`sdf`） |
+文法选了叠加效果（overlay）时，五种[合成模式](../skills/viz-ascii-art/references/COMPOSITION.md#composition-modes-5-auto-selected-or-via-composition-field)之一决定两个效果怎么合到一起：`blend` 用 `CompositeEffect`，其余四种用 `MaskedCompositeEffect`，各配自己的遮罩类型（`grammar.py` 的 `COMPOSITION_MASKS`）。
 
 叠加效果有自己的参数，不会读到主效果的 `params`。`params` 只作用于主效果。
 

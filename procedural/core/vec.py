@@ -1,5 +1,5 @@
 """
-2D 向量运算 - play.core/vec2.js 风格
+2D 向量运算 - 参考 play.core v1.1 src/modules/vec2.js
 
 提供 Vec2 类和常用向量操作函数。所有运算纯 Python，无 NumPy 依赖。
 

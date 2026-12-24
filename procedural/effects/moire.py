@@ -39,7 +39,7 @@ from typing import Any
 from procedural.types import Context, Cell, Buffer
 from procedural.core.mathx import clamp
 from procedural.core.noise import ValueNoise
-from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
+from procedural.palette import resolve_color
 from .base import BaseEffect
 
 __all__ = ["MoireEffect"]
@@ -180,7 +180,6 @@ class MoireEffect(BaseEffect):
         speed_b = state["speed_b"]
         center_a = state["center_a"]
         center_b = state["center_b"]
-        color_scheme = state["color_scheme"]
         distortion = state["distortion"]
         noise_fn = state["noise_fn"]
         multi_center = state["multi_center"]
