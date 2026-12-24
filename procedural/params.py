@@ -204,14 +204,6 @@ def _clamp(value: float, min_val: float, max_val: float) -> float:
     return max(min_val, min(max_val, value))
 
 
-def _validate_seed(seed: int) -> None:
-    """验证种子值"""
-    if not isinstance(seed, int):
-        raise TypeError(f"Seed must be int, got {type(seed).__name__}")
-    if seed < 0:
-        raise ValueError(f"Seed must be non-negative, got {seed}")
-
-
 def generate_random_params(effect_name: str, rng: random.Random) -> dict[str, Any]:
     """
     为指定效果生成随机参数 - Generate Random Parameters for Effect

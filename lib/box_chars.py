@@ -12,45 +12,30 @@ Box-Drawing & Semigraphic Character Library
 设计原则:
     1. 按视觉语义分类，而非 Unicode 码位
     2. 每个分类提供 "密度梯度" (从稀疏到密集)
-    3. 支持情感驱动的字符选择 (能量/结构/温度)
-    4. 所有字符必须在 DejaVuSansMono 中有字形
+    3. 所有字符必须在随包的 Unifont JP 中有字形 (tests/test_box_chars.py 会检查)
 
 用法::
 
-    from lib.box_chars import (
-        get_charset, get_gradient, get_border_set,
-        get_chars_for_mood, CHARSETS,
-    )
+    from lib.box_chars import BORDER_SETS, CHARSETS, GRADIENTS, get_border_set
 
-    # 获取某类字符
-    chars = get_charset("box_light")  # "─│┌┐└┘├┤┬┴┼"
+    # 某类字符
+    chars = CHARSETS["box_light"]  # "─│┌┐└┘├┤┬┴┼"
 
-    # 获取密度梯度 (空→密)
-    gradient = get_gradient("blocks_fine")  # " ░▒▓█"
+    # 密度梯度 (空→密)
+    gradient = GRADIENTS["blocks_fine"]  # " ·░▒▓█"
 
-    # 获取边框字符集
+    # 边框字符集 (名称不存在时用 light)
     border = get_border_set("double")
     # → {"h": "═", "v": "║", "tl": "╔", "tr": "╗", "bl": "╚", "br": "╝", ...}
-
-    # 情绪驱动选择
-    chars = get_chars_for_mood(energy=0.8, structure=0.3, warmth=0.6)
 """
 
 from __future__ import annotations
-
-import random
-from typing import Any
 
 __all__ = [
     "CHARSETS",
     "GRADIENTS",
     "BORDER_SETS",
-    "get_charset",
-    "get_gradient",
     "get_border_set",
-    "get_chars_for_mood",
-    "get_decoration_set",
-    "build_box_frame_chars",
 ]
 
 
@@ -275,104 +260,6 @@ BORDER_SETS = {
 }
 
 
-# ═══════════════════════════════════════════════════════════════
-# 4. Mood-Driven Character Palettes - 情绪驱动的字符调色板
-# ═══════════════════════════════════════════════════════════════
-
-_MOOD_CHAR_PALETTES = {
-    # (energy_range, structure_range, warmth_range) → charset config
-    "calm_structured": {
-        "gradient": "dots_density",
-        "decoration": ["·", "○", "◎", "─", "│"],
-        "particles": "·∙•◦○",
-        "border": "round",
-        "fill": "braille_density",
-    },
-    "calm_organic": {
-        "gradient": "organic",
-        "decoration": ["~", "≈", "◦", "○", "·"],
-        "particles": "~≈≋·∙",
-        "border": "dash_light",
-        "fill": "noise",
-    },
-    "energetic_structured": {
-        "gradient": "circuit",
-        "decoration": ["╋", "┼", "═", "║", "╬"],
-        "particles": "┼╋╬╳+",
-        "border": "heavy",
-        "fill": "box_cross",
-    },
-    "energetic_chaotic": {
-        "gradient": "glitch",
-        "decoration": ["█", "▀", "▄", "▌", "▐"],
-        "particles": "░▒▓█▀▄",
-        "border": "double",
-        "fill": "blocks_ultra",
-    },
-    "warm_gentle": {
-        "gradient": "blocks_fine",
-        "decoration": ["◉", "●", "◎", "○", "◦"],
-        "particles": "·•○◎◉",
-        "border": "round",
-        "fill": "dots_density",
-    },
-    "cold_sharp": {
-        "gradient": "cyber",
-        "decoration": ["┃", "━", "╋", "╳", "┼"],
-        "particles": "─│┼╋╳",
-        "border": "heavy",
-        "fill": "tech",
-    },
-    "data_dense": {
-        "gradient": "tech",
-        "decoration": ["░", "▒", "▓", "█", "┼"],
-        "particles": "0123456789ABCDEF",
-        "border": "double",
-        "fill": "box_density",
-    },
-    "minimal": {
-        "gradient": "blocks",
-        "decoration": ["·", "─", "│", "+"],
-        "particles": "·∙·.",
-        "border": "light",
-        "fill": "classic",
-    },
-}
-
-
-# ═══════════════════════════════════════════════════════════════
-# 5. Public API
-# ═══════════════════════════════════════════════════════════════
-
-def get_charset(name: str) -> str:
-    """
-    获取指定名称的字符集
-
-    Args:
-        name: 字符集名称 (见 CHARSETS 键)
-
-    Returns:
-        str: 字符集字符串
-
-    Raises:
-        KeyError: 如果名称不存在
-    """
-    return CHARSETS[name]
-
-
-def get_gradient(name: str) -> str:
-    """
-    获取指定名称的密度梯度
-
-    Args:
-        name: 梯度名称 (见 GRADIENTS 键)
-
-    Returns:
-        str: 梯度字符串 (空→密)
-    """
-    return GRADIENTS.get(name, GRADIENTS["classic"])
-
-
 def get_border_set(name: str) -> dict[str, str]:
     """
     获取边框字符集
@@ -384,204 +271,3 @@ def get_border_set(name: str) -> dict[str, str]:
         dict: 包含 h, v, tl, tr, bl, br, lt, rt, tt, bt, cross 键的字典
     """
     return BORDER_SETS.get(name, BORDER_SETS["light"])
-
-
-def get_chars_for_mood(
-    energy: float = 0.5,
-    structure: float = 0.5,
-    warmth: float = 0.5,
-    rng: random.Random | None = None,
-) -> dict[str, Any]:
-    """
-    根据情绪参数选择字符调色板
-
-    Args:
-        energy: 能量 (0=平静, 1=激烈)
-        structure: 结构性 (0=有机/混乱, 1=有序/几何)
-        warmth: 色温 (0=冷, 1=暖)
-        rng: 可选随机数生成器
-
-    Returns:
-        dict: 包含 gradient, decoration, particles, border, fill 键
-    """
-    if rng is None:
-        rng = random.Random()
-
-    # 根据三维参数空间匹配最近的调色板
-    high_energy = energy > 0.6
-    high_structure = structure > 0.5
-    warm = warmth > 0.55
-
-    if high_energy:
-        if high_structure:
-            palette_name = "energetic_structured"
-        else:
-            palette_name = "energetic_chaotic"
-    elif energy < 0.3:
-        if high_structure:
-            palette_name = "calm_structured"
-        else:
-            palette_name = "calm_organic"
-    else:
-        if warm:
-            palette_name = "warm_gentle"
-        elif warmth < 0.35:
-            palette_name = "cold_sharp"
-        elif high_structure:
-            palette_name = "data_dense"
-        else:
-            palette_name = "minimal"
-
-    # 偶尔变异到相邻调色板
-    all_palettes = list(_MOOD_CHAR_PALETTES.keys())
-    if rng.random() < 0.15:
-        palette_name = rng.choice(all_palettes)
-
-    return dict(_MOOD_CHAR_PALETTES[palette_name])
-
-
-def get_decoration_set(
-    style: str,
-    energy: float = 0.5,
-    rng: random.Random | None = None,
-) -> list[str]:
-    """
-    获取装饰字符组合
-
-    根据风格和能量级别返回一组装饰字符。
-
-    Args:
-        style: 装饰风格 (corners, edges, frame, scattered, circuit, grid_lines)
-        energy: 能量级别
-        rng: 可选随机数生成器
-
-    Returns:
-        list[str]: 装饰字符列表
-    """
-    if rng is None:
-        rng = random.Random()
-
-    if style == "frame":
-        # 边框装饰: 使用完整边框字符
-        if energy > 0.6:
-            sets = [
-                ["╔", "═", "╗", "║", "╚", "═", "╝", "║"],
-                ["┏", "━", "┓", "┃", "┗", "━", "┛", "┃"],
-                ["╔", "═══", "╗", "║", "╚", "═══", "╝", "║"],
-            ]
-        else:
-            sets = [
-                ["┌", "─", "┐", "│", "└", "─", "┘", "│"],
-                ["╭", "─", "╮", "│", "╰", "─", "╯", "│"],
-                ["┌", "┄", "┐", "┆", "└", "┄", "┘", "┆"],
-            ]
-        return rng.choice(sets)
-
-    elif style == "circuit":
-        # 电路板风格
-        return rng.choice([
-            ["├", "┤", "┬", "┴", "┼", "─", "│"],
-            ["┣", "┫", "┳", "┻", "╋", "━", "┃"],
-            ["╠", "╣", "╦", "╩", "╬", "═", "║"],
-            ["├─┼", "┤─┼", "┬│┴", "┼─┼"],
-        ])
-
-    elif style == "grid_lines":
-        # 网格线风格
-        return rng.choice([
-            ["┼", "─", "│", "┼"],
-            ["╋", "━", "┃", "╋"],
-            ["╬", "═", "║", "╬"],
-            ["┼", "┄", "┆", "┼"],
-        ])
-
-    elif style == "corners":
-        # 增强的角落装饰
-        if energy > 0.7:
-            sets = [
-                ["╔═", "═╗", "╚═", "═╝"],
-                ["┏━", "━┓", "┗━", "━┛"],
-                ["╔══", "══╗", "╚══", "══╝"],
-                ["▛", "▜", "▙", "▟"],
-            ]
-        elif energy > 0.4:
-            sets = [
-                ["┌─", "─┐", "└─", "─┘"],
-                ["╭─", "─╮", "╰─", "─╯"],
-                ["┌┄", "┄┐", "└┄", "┄┘"],
-                ["┌", "┐", "└", "┘"],
-            ]
-        else:
-            sets = [
-                ["·", "·", "·", "·"],
-                ["╭", "╮", "╰", "╯"],
-                ["◦", "◦", "◦", "◦"],
-                ["○", "○", "○", "○"],
-            ]
-        return rng.choice(sets)
-
-    elif style == "scattered":
-        # 散布装饰
-        if energy > 0.6:
-            return rng.choice([
-                ["╳", "╋", "┼", "╬", "━", "┃"],
-                ["▪", "▫", "■", "□", "▮", "▯"],
-                ["░", "▒", "▓", "█", "▀", "▄"],
-                ["◆", "◇", "◉", "◎", "●", "○"],
-            ])
-        else:
-            return rng.choice([
-                ["·", "∙", "•", "◦", "○"],
-                ["─", "│", "·", "┄", "┆"],
-                ["╱", "╲", "╳", "·", "·"],
-                ["⠁", "⠃", "⠇", "·", "·"],
-            ])
-
-    else:  # edges, minimal, etc.
-        return rng.choice([
-            ["─", "─", "│", "│"],
-            ["━", "━", "┃", "┃"],
-            ["═", "═", "║", "║"],
-            ["·", "·", "·", "·"],
-        ])
-
-
-def build_box_frame_chars(
-    width: int,
-    height: int,
-    border_style: str = "light",
-) -> list[tuple[int, int, str]]:
-    """
-    生成矩形边框的字符坐标列表
-
-    用于在指定区域绘制一个完整的 box-drawing 边框。
-    返回 (x, y, char) 元组列表，可直接传递给精灵系统。
-
-    Args:
-        width: 边框宽度 (字符数)
-        height: 边框高度 (字符数)
-        border_style: 边框风格名称
-
-    Returns:
-        list[tuple[int, int, str]]: (x, y, char) 坐标字符列表
-    """
-    bs = get_border_set(border_style)
-    chars = []
-
-    # 四个角
-    chars.append((0, 0, bs["tl"]))
-    chars.append((width - 1, 0, bs["tr"]))
-    chars.append((0, height - 1, bs["bl"]))
-    chars.append((width - 1, height - 1, bs["br"]))
-
-    # 水平边
-    for x in range(1, width - 1):
-        chars.append((x, 0, bs["h"]))
-        chars.append((x, height - 1, bs["h"]))
-
-    # 垂直边
-    for y in range(1, height - 1):
-        chars.append((0, y, bs["v"]))
-        chars.append((width - 1, y, bs["v"]))
-
-    return chars

@@ -1,6 +1,5 @@
 """test procedural/palette.py - ASCII gradients and color schemes"""
 
-import pytest
 from procedural.palette import (
     ASCII_GRADIENTS,
     COLOR_SCHEMES,
@@ -45,7 +44,6 @@ class TestCharAtValue:
     def test_mid_value(self):
         char = char_at_value(0.5, "classic")
         gradient = ASCII_GRADIENTS["classic"]
-        mid_idx = len(gradient) // 2
         assert char in gradient
 
     def test_clamps_negative(self):

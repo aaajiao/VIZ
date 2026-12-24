@@ -65,9 +65,15 @@ All notable changes to this project are documented here.
 - CI also runs on macOS and Windows and tests MP4 output. Actions are pinned to commit SHAs and Dependabot proposes updates monthly.
 - Develop and release with uv 0.14.0.
 - README images and links use full URLs, so they also work on PyPI.
+- Option names, parameters, defaults and ranges are written down once, in `skills/viz-ascii-art/references/`, and tests compare every table with the code. The guides in `docs/` had their own copies that no longer agreed; they now explain how things work and link there.
 - Adopt Python 3.15 as the minimum supported version, with CPython 3.15.2 as the development and CI baseline and Pillow 13 as the runtime dependency baseline.
 - Record runtime, test and build dependencies in `uv.lock`; use the same locked environment for local development, CI and release builds.
 - Run CLI subprocess tests with the test interpreter and verify the built wheel outside the source checkout, including its bundled font and PNG rendering.
+
+### Removed
+
+- Python code that nothing used: `lib/effects.py`, `lib/glow.py`, `lib/ascii_texture.py`, `lib/vocabulary.py`, the drawing half of `lib/kaomoji.py`, the mood palettes and lookup helpers in `lib/box_chars.py` (use the `CHARSETS` and `GRADIENTS` dicts), the format converters in `lib/kaomoji_data.py`, `interpolate_cppns`, `layers.render_to_image`, `layouts.get_preset_layout`, `ModulatedParams.sample_static`, and the `SceneSpec` fields `layout_params`, `kaomoji_mood` and `content_body`. The CLI is not affected.
+- The second copy of the font in `assets/fonts/` (4.9 MB). The package always used the one in `lib/assets/`.
 
 ## 0.8.0 - 2026-04-10
 

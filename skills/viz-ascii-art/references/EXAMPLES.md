@@ -23,7 +23,7 @@ Each produces completely different colors, effects, and composition.
 ```json
 {"emotion": "panic", "style": "glitch", "color_scheme": "fire"}
 ```
-Style picks effects and transforms; explicit `color_scheme` overrides the style's color choice.
+Style picks effects, transforms, post-FX and gradient; `color_scheme` replaces the per-seed palette.
 
 ---
 
@@ -339,7 +339,7 @@ Style picks effects and transforms; explicit `color_scheme` overrides the style'
 }
 ```
 
-Note: Domain transforms (mirror, kaleidoscope, tile), PostFX (vignette, scanlines, edge detect), spatial masks, and structural variants are auto-selected by the grammar system. No need to specify them manually.
+Transforms, PostFX, masks and variants are picked per seed when you leave them out.
 
 ---
 
@@ -372,6 +372,38 @@ Layer two effects together:
     "mix": 0.25
   }
 }
+```
+
+### Animated Composition
+
+Transforms, PostFX and masks can all move in a GIF or MP4:
+
+```json
+{
+  "emotion": "euphoria",
+  "video": true,
+  "transforms": [{"type": "rotate", "angle": {"base": 0.0, "speed": 0.3, "mode": "linear"}}],
+  "postfx": [{"type": "scanlines", "spacing": 4, "darkness": 0.3, "scroll_speed": 2.0}],
+  "mask": {"type": "radial", "radius": 0.4, "anim_speed": 1.0}
+}
+```
+
+### Custom Palette
+
+```json
+{
+  "emotion": "joy",
+  "palette": [[255, 0, 0], [255, 255, 0], [0, 255, 0]]
+}
+```
+
+### Other Sizes
+
+A smaller preview renders faster; portrait and landscape both work:
+
+```json
+{"emotion": "calm", "width": 540, "height": 540}
+{"emotion": "euphoria", "width": 1080, "height": 1920}
 ```
 
 ### Multiple Variants

@@ -40,9 +40,9 @@ from typing import Any
 
 from procedural.types import Context, Cell, Buffer
 from procedural.core.vec import Vec2, dot, length, sub
-from procedural.core.mathx import clamp, map_range, mix
+from procedural.core.mathx import clamp, mix
 from procedural.core.noise import ValueNoise
-from procedural.palette import char_at_value, value_to_color, value_to_color_continuous, resolve_color
+from procedural.palette import resolve_color
 from .base import BaseEffect
 
 __all__ = ["PlasmaEffect"]

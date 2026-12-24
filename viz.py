@@ -47,7 +47,6 @@ _script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _script_dir)
 
 
-
 _VALID_LAYOUTS = {"random_scatter", "grid_jitter", "spiral", "force_directed", "preset"}
 _VALID_DECORATIONS = {
     "corners",
@@ -1017,7 +1016,7 @@ def cmd_convert(args):
         bg_color = "#0a0a0a"
 
     try:
-        ascii_image, ascii_text = image_to_ascii_art(
+        ascii_image, _ = image_to_ascii_art(
             args.image,
             char_set=charset,
             scale=scale,

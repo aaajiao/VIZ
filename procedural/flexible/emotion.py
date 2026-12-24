@@ -35,7 +35,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from procedural.core.mathx import clamp, mix, smoothstep
+from procedural.core.mathx import clamp, mix
 
 
 @dataclass

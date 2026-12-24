@@ -49,7 +49,7 @@ Style + explicit overrides (explicit fields take priority):
 - **Effects**: flame, plasma, dyna, mod_xor
 - **Transforms**: mirror_x, mirror_y, zoom(2x)
 - **PostFX**: scanlines+threshold, threshold, edge_detect+invert
-- **Gradients**: blocks_ultra, blocks, tech, box_thick
+- **Gradients**: blocks_ultra, blocks, tech, box_thick, box_thick_corner
 
 ### `ethereal` — Dreamy, soft
 - **Effects**: wobbly, wave, sand_game, noise_field

@@ -16,7 +16,7 @@ as intensity, maps through color scheme, dims, and writes to main buffer bg.
 
 import random
 
-from procedural.types import Context, Cell, Buffer
+from procedural.types import Context, Cell
 from procedural.effects import EFFECT_REGISTRY, get_effect
 from procedural.palette import value_to_color, value_to_color_continuous, value_to_color_from_palette
 

@@ -141,7 +141,7 @@ class TestValidateOverridesDirector:
 
 class TestApplyOverrides:
     def test_domain_transforms_override(self):
-        from procedural.flexible.grammar import VisualGrammar, SceneSpec
+        from procedural.flexible.grammar import SceneSpec
         from procedural.flexible.pipeline import FlexiblePipeline
 
         pipe = FlexiblePipeline(seed=42)

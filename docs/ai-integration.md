@@ -42,7 +42,7 @@ echo '{"emotion":"panic","video":true}' | python3 viz.py generate --output-dir .
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `emotion` | string | 情绪名称（见下方列表）。写错名称会报错，不会悄悄变成 neutral |
+| `emotion` | string | 情绪名称，见 [EMOTIONS.md](../skills/viz-ascii-art/references/EMOTIONS.md)。写错名称会报错，不会悄悄变成 neutral |
 | `headline` | string | 主标题文字 |
 | `metrics` | list[string] | 数据指标（如 `["BTC: $92k", "ETH: $4.2k"]`），最多画前 4 条 |
 | `body` | string | 正文文本，不画在图上。没有 `emotion` / `vad` 时，和 `headline` 一起用来推断情绪 |
@@ -97,7 +97,7 @@ echo '{"emotion":"panic","video":true}' | python3 viz.py generate --output-dir .
 {"params": {"vertex_noise": 0.4, "morph": 0.7}}
 ```
 
-没给 `effect` 时，会选一个认识这些参数的效果。效果不认识的参数名会写进 `warnings`。`speed` 这类控制动画的参数只在 GIF/MP4 里看得出来。每个效果的参数见 [effects.md](effects.md)，变体见 [composition.md](composition.md#4-structural-variants结构变体)。
+没给 `effect` 时，会选一个认识这些参数的效果。效果不认识的参数名会写进 `warnings`。`speed` 这类控制动画的参数只在 GIF/MP4 里看得出来。每个效果的参数见 [EFFECTS.md](../skills/viz-ascii-art/references/EFFECTS.md)，变体见 [COMPOSITION.md](../skills/viz-ascii-art/references/COMPOSITION.md#structural-variants-86-named-auto-selected)。
 
 **Seed 提示：** 不要总是使用 `seed: 42`。每个 seed 会产生完全不同的视觉组合（效果、颜色、布局、梯度全部从 seed 程序化生成）。建议省略 `seed` 让 VIZ 自动随机。只在用户要求复现特定结果时才固定 seed。
 
@@ -108,15 +108,7 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 **获得多样化输出的方式：**
 
 1. **省略 seed** — 最简单。每次调用自动产生全新视觉
-2. **使用 `style` 预设** — 在保持情绪方向感的同时锁定视觉性格：
-   - `geometric`: 结构化、棱角分明（镜像/万花筒 + 边缘检测）
-   - `organic`: 流动、自然（螺旋扭曲 + 暗角）
-   - `retro`: 怀旧、像素化（平铺 + 扫描线）
-   - `psychedelic`: 迷幻、多彩（万花筒 + 色相偏移）
-   - `minimal`: 简洁、克制（阈值/无后处理）
-   - `brutal`: 粗犷、强烈（镜像 + 扫描线+阈值）
-   - `ethereal`: 梦幻、柔和（螺旋扭曲 + 色相偏移）
-   - `glitch`: 数字故障（平铺+镜像 + 像素化+反转）
+2. **使用 `style` 预设** — 在保持情绪方向感的同时锁定视觉性格，8 种风格各自用什么见 [STYLES.md](../skills/viz-ascii-art/references/STYLES.md)
 3. **Director Mode** — 精确控制单个维度（effect / gradient / transforms / postfx）
 
 ### 输出控制
@@ -143,51 +135,7 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 | **Arousal** | -1 ↔ +1 | 平静 ↔ 激动 |
 | **Dominance** | -1 ↔ +1 | 顺从 ↔ 掌控 |
 
-### 可用情绪名称
-
-**高能量正面** (V+, A+):
-- `euphoria` — 狂喜 (0.9, 0.85, 0.6)
-- `excitement` — 兴奋 (0.62, 0.75, 0.38)
-- `joy` — 喜悦 (0.76, 0.48, 0.35)
-- `surprise` — 惊喜 (0.4, 0.67, -0.13)
-- `awe` — 敬畏 (0.5, 0.55, -0.3)
-
-**低能量正面** (V+, A-):
-- `calm` — 平静 (0.3, -0.6, 0.2)
-- `serenity` — 安详 (0.5, -0.4, 0.3)
-- `love` — 爱 (0.85, 0.35, 0.25)
-- `hope` — 希望 (0.55, 0.2, 0.15)
-- `trust` — 信任 (0.6, -0.1, 0.4)
-- `nostalgia` — 怀旧 (0.2, -0.2, -0.1)
-- `contentment` — 满足 (0.45, -0.35, 0.30)
-- `gratitude` — 感恩 (0.65, -0.25, 0.15)
-- `peace` — 和平 (0.40, -0.55, 0.35)
-- `satisfaction` — 满意 (0.55, -0.45, 0.45)
-
-**高能量负面** (V-, A+):
-- `panic` — 恐慌 (−0.8, 0.9, −0.6)
-- `fear` — 恐惧 (−0.64, 0.72, −0.43)
-- `anxiety` — 焦虑 (−0.51, 0.50, −0.33)
-- `anger` — 愤怒 (−0.51, 0.42, 0.25)
-- `rage` — 狂怒 (−0.70, 0.80, 0.40)
-- `volatile` — 动荡 (−0.1, 0.8, −0.2)
-
-**低能量负面** (V-, A-):
-- `sadness` — 悲伤 (−0.63, −0.27, −0.33)
-- `despair` — 绝望 (−0.8, −0.4, −0.7)
-- `melancholy` — 忧郁 (−0.3, −0.3, −0.2)
-- `boredom` — 无聊 (−0.2, −0.6, −0.2)
-- `resignation` — 认命 (−0.40, −0.50, −0.45)
-- `apathy` — 冷漠 (−0.15, −0.70, −0.35)
-- `loneliness` — 孤独 (−0.55, −0.45, −0.50)
-- `wistfulness` — 惆怅 (−0.20, −0.35, −0.15)
-
-**特殊**:
-- `bull` — 牛市 (0.7, 0.5, 0.4)
-- `bear` — 熊市 (−0.6, 0.4, −0.3)
-- `neutral` — 中性 (0, −0.1, 0)
-- `contempt` — 蔑视 (−0.4, 0.1, 0.5)
-- `disgust` — 厌恶 (−0.6, 0.35, 0.2)
+34 个名称、中文含义和 VAD 值见 [EMOTIONS.md](../skills/viz-ascii-art/references/EMOTIONS.md)。
 
 ### 情绪推断优先级
 
@@ -216,77 +164,22 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 
 `vocabulary` 可以单独使用，不需要 `headline` 等文本。不认识的字段名和情绪名会写进 `warnings`。不传 `vocabulary` 时，文法系统自动选择视觉词汇。
 
-完整可用资产清单可通过 `python3 viz.py capabilities --format json` 查询。
-
 ---
 
-## 可用效果 (17 种)
+## 全部可选项
 
-| 效果 | 描述 | 最佳场景 |
-|------|------|---------|
-| `plasma` | 等离子体干涉波纹 | 高能量情绪 |
-| `flame` | Doom 风格火焰 | panic, anger |
-| `wave` | 多频率正弦叠加 | 流动感 |
-| `moire` | 径向莫尔干涉 | 神秘、迷幻 |
-| `sdf_shapes` | 距离场几何形状 | 结构性、现代 |
-| `noise_field` | Perlin 噪声场 | 有机、自然 |
-| `cppn` | 神经网络图案 | 每个种子独特 |
-| `ten_print` | C64 迷宫图案 (10 PRINT) | 复古、怀旧 |
-| `game_of_life` | Conway 生命游戏 | 有机复杂性 |
-| `donut` | 旋转 3D 甜甜圈 | 未来感、技术 |
-| `mod_xor` | 位运算分形图案 | 数学、抽象 |
-| `wireframe_cube` | 3D 旋转线框立方体 | 几何、科技 |
-| `chroma_spiral` | 色差螺旋 | 迷幻、催眠 |
-| `wobbly` | 域扭曲流体 | 梦幻、柔和 |
-| `sand_game` | 落沙粒子模拟 | 冥想、平静 |
-| `slime_dish` | 黏菌智能体模拟 | 生物、有机 |
-| `dyna` | 动态吸引子干涉波 | 动感、活力 |
+名称、参数、默认值和范围只写在 skill 的参考文件里，测试会核对它们和代码一致：
 
-VIZ 会根据情绪自动选择效果，也可用 `effect` 字段强制指定。
+| 内容 | 参考文件 |
+|------|----------|
+| 34 种情绪和 VAD 值 | [EMOTIONS.md](../skills/viz-ascii-art/references/EMOTIONS.md) |
+| 17 种效果、适合的场景、每个参数 | [EFFECTS.md](../skills/viz-ascii-art/references/EFFECTS.md) |
+| 变换、后处理、遮罩、变体、合成模式 | [COMPOSITION.md](../skills/viz-ascii-art/references/COMPOSITION.md) |
+| 布局、装饰、混合模式、配色方案、73 种 ASCII 梯度 | [VISUAL_OPTIONS.md](../skills/viz-ascii-art/references/VISUAL_OPTIONS.md) |
+| 8 种风格预设 | [STYLES.md](../skills/viz-ascii-art/references/STYLES.md) |
+| 按场景整理的输入示例 | [EXAMPLES.md](../skills/viz-ascii-art/references/EXAMPLES.md) |
 
----
-
-## 布局算法 (5 种)
-
-| 布局 | 描述 |
-|------|------|
-| `random_scatter` | 随机散布 |
-| `grid_jitter` | 网格 + 随机偏移 |
-| `spiral` | 螺旋排列 |
-| `force_directed` | 力导向（互斥） |
-| `preset` | 预设位置 |
-
----
-
-## 装饰风格 (8 种)
-
-`corners` / `edges` / `scattered` / `minimal` / `none` / `frame` / `grid_lines` / `circuit`
-
----
-
-## ASCII 梯度 (73 种)
-
-**经典 ASCII:** `classic` / `smooth` / `matrix` / `plasma` / `default`
-
-**方块填充:** `blocks` / `blocks_fine` / `blocks_ultra` / `glitch` / `vbar` / `hbar` / `quadrant` / `halves`
-
-**Box-Drawing 线框:** `box_density` / `box_vertical` / `box_cross` / `box_thin` / `box_thin_corner` / `box_thick` / `box_thick_corner` / `box_double` / `box_double_corner` / `box_rounded` / `box_mixed_dh` / `box_mixed_dv` / `box_mixed_a` / `box_mixed_b` / `box_complex_a` / `box_complex_b` / `box_complex_c` / `box_ends` / `box_weight` / `diagonal`
-
-**几何/点阵:** `dots_density` / `geometric` / `braille_density` / `circles` / `circles_half` / `circles_arc` / `squares` / `diamonds` / `triangles` / `quarters_geo` / `squares_fill` / `arrows_sm` / `arrows_lg` / `geo_misc`
-
-**文字/排版:** `punctuation` / `editorial` / `math` / `math_rel` / `brackets` / `greek` / `currency` / `symbols` / `superscript` / `quotes` / `ligature` / `diacritics` / `digits` / `alpha_lower` / `alpha_upper`
-
-**星星/箭头:** `stars_density` / `sparkles` / `arrows_flow` / `arrows_double`
-
-**CP437/杂项:** `cp437_retro` / `misc_symbols`
-
-**混合表现力:** `tech` / `cyber` / `organic` / `noise` / `circuit`
-
----
-
-## 混合模式 (叠加效果用)
-
-`ADD` / `SCREEN` / `OVERLAY` / `MULTIPLY`
+程序里查询用 `viz capabilities --format json`，它反映的是当前安装的版本。
 
 ---
 
@@ -304,38 +197,7 @@ echo '{
 }' | python3 viz.py generate --output-dir ./runs/market
 ```
 
-### 2. 艺术展览
-
-```bash
-echo '{
-  "headline": "Venice Biennale 2026",
-  "emotion": "awe",
-  "body": "immersive digital installations"
-}' | python3 viz.py generate --output-dir ./runs/art
-```
-
-### 3. 恐慌动画
-
-```bash
-echo '{
-  "headline": "MARKET CRASH",
-  "emotion": "panic",
-  "video": true,
-  "duration": 5,
-  "fps": 20
-}' | python3 viz.py generate --output-dir ./runs/panic
-```
-
-### 4. 直接指定 VAD
-
-```bash
-echo '{
-  "vad": [0.8, -0.3, 0.5],
-  "headline": "Custom Emotion"
-}' | python3 viz.py generate --output-dir ./runs/custom-vad
-```
-
-### 5. 导演模式：精确控制合成维度
+### 2. 导演模式：精确控制合成维度
 
 ```bash
 echo '{
@@ -349,55 +211,7 @@ echo '{
 }' | python3 viz.py generate --output-dir ./runs/director
 ```
 
-### 6. 强制效果 + 叠加
-
-```bash
-echo '{
-  "emotion": "calm",
-  "effect": "noise_field",
-  "overlay": {"effect": "wave", "blend": "SCREEN", "mix": 0.2},
-  "gradient": "organic"
-}' | python3 viz.py generate --output-dir ./runs/overlay
-```
-
-### 7. 多变体
-
-```bash
-echo '{"emotion": "joy", "variants": 5}' | python3 viz.py generate --output-dir ./runs/variants
-# → 5 张不同种子的图片，同一情绪不同视觉组合
-```
-
-### 8. 动画合成增强（GIF 模式）
-
-```bash
-echo '{
-  "emotion": "euphoria",
-  "video": true,
-  "transforms": [{"type": "rotate", "angle": {"base": 0.0, "speed": 0.3, "mode": "linear"}}],
-  "postfx": [{"type": "scanlines", "spacing": 4, "darkness": 0.3, "scroll_speed": 2.0}],
-  "mask": {"type": "radial", "radius": 0.4, "anim_speed": 1.0}
-}' | python3 viz.py generate --output-dir ./runs/animated-composition
-```
-
-### 9. 自定义调色盘
-
-```bash
-echo '{
-  "emotion": "joy",
-  "palette": [[255, 0, 0], [255, 255, 0], [0, 255, 0]]
-}' | python3 viz.py generate --output-dir ./runs/palette
-# → 使用红→黄→绿渐变替代内置颜色方案
-```
-
-### 10. 可变分辨率
-
-```bash
-# 快速预览 (渲染快 4 倍)
-echo '{"emotion": "calm", "width": 540, "height": 540}' | python3 viz.py generate --output-dir ./runs/preview
-
-# 竖版社交媒体 (1080x1920)
-echo '{"emotion": "euphoria", "width": 1080, "height": 1920}' | python3 viz.py generate --output-dir ./runs/portrait
-```
+更多示例（叠加、调色盘、动画合成、竖版、多变体、自定义 VAD）见 [EXAMPLES.md](../skills/viz-ascii-art/references/EXAMPLES.md)。
 
 ---
 
@@ -493,7 +307,6 @@ python3 viz.py generate --emotion panic --headline "CRASH" --video --seed 42 --o
 | 不加 `--input` | 自动检测 stdin。管道打开后最多等 3 秒，数据一旦开始到达就读到结束；一直没有数据则忽略 stdin，并在 `warnings` 里说明 |
 | `--input -` | 一直等 stdin 读完，适合上游要跑很久的管道 |
 | `--input file.json` | 从文件读，不碰 stdin |
-
 
 ---
 

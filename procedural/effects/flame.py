@@ -24,7 +24,6 @@ Doom Flame 火焰效果 - Doom Flame Effect
 
 参考:
     - play.core/src/programs/demos/doom_flame.js
-    - viz/poc_playcore.py:260-343
 
 用法::
 
@@ -47,7 +46,7 @@ from typing import Any
 from procedural.types import Context, Cell, Buffer
 from procedural.core.noise import ValueNoise
 from procedural.core.mathx import clamp, map_range
-from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
+from procedural.palette import resolve_color
 from .base import BaseEffect
 
 __all__ = ["DoomFlameEffect"]

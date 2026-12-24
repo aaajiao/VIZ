@@ -30,7 +30,6 @@
 
 from __future__ import annotations
 
-import math
 import random
 from typing import Any
 
@@ -203,17 +202,6 @@ class ModulatedParams:
             {name: modulated_value} 字典
         """
         return {name: mod.sample(t) for name, mod in self._modulators.items()}
-
-    def sample_static(self) -> dict[str, float]:
-        """
-        获取所有参数的基础值 (不调制)
-
-        用于需要固定参数的场景。
-
-        返回:
-            {name: base_value} 字典
-        """
-        return {name: mod.base for name, mod in self._modulators.items()}
 
 
 def modulate_visual_params(

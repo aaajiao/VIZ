@@ -1,6 +1,5 @@
 """test procedural/core/noise.py - ValueNoise, fbm, turbulence"""
 
-import pytest
 from procedural.core.noise import ValueNoise
 
 

@@ -23,7 +23,6 @@
 from dataclasses import replace
 from enum import Enum, auto
 from typing import Tuple, Dict, Any
-import math
 
 from procedural.types import Effect, Context, Buffer, Cell
 from procedural.core.mathx import smoothstep

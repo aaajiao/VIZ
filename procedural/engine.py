@@ -56,7 +56,7 @@ import time as _time
 
 from PIL import ImageEnhance, ImageFilter
 
-from .types import Context, Cell, Buffer
+from .types import Context, Cell
 from .renderer import buffer_to_image, lift_levels, upscale_image
 
 __all__ = [

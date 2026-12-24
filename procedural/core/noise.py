@@ -1,5 +1,5 @@
 """
-值噪声 (Value Noise) - play.core/doom_flame.js 风格
+值噪声 (Value Noise) - 参考 play.core v1.1 src/programs/demos/doom_flame.js
 
 基于置换表 (permutation table) 和双线性插值的 2D 值噪声。
 用于火焰、云、地形等程序化纹理生成。
@@ -45,7 +45,6 @@ class ValueNoise:
     """
 
     def __init__(self, seed=42, size=256):
-        self._size = size
         self._mask = size - 1
 
         # 生成置换表 (0..255 的随机排列)

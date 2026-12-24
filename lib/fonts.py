@@ -10,11 +10,9 @@ from PIL import ImageFont
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _PACKAGED_FONT = _PROJECT_ROOT / "lib" / "assets" / "unifont_jp.otf"
-_REPO_FONT = _PROJECT_ROOT / "assets" / "fonts" / "unifont_jp.otf"
 
 FONT_FALLBACK_CHAIN = [
     str(_PACKAGED_FONT),
-    str(_REPO_FONT),
     "/usr/share/fonts/opentype/unifont/unifont_jp.otf",
     "/usr/share/fonts/opentype/unifont/unifont.otf",
     "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",

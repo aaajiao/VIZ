@@ -1,6 +1,5 @@
 import math
-import random
-from procedural.core.vec import Vec2, length, normalize, dist
+from procedural.core.vec import Vec2, length, normalize
 
 
 def random_scatter(width, height, count, rng):
@@ -303,24 +302,3 @@ LAYOUT_PRESETS = [
         ],
     },
 ]
-
-
-def get_preset_layout(name, width=1080, height=1080):
-    """
-    Get a preset layout by name or index.
-    Currently returns a random one if name is not found or 'random'.
-    """
-    # In a real implementation, we might map names to indices
-    # For now, we just return a random one as per original behavior
-    # but we could extend this to support named retrieval
-
-    # Note: The original code just did rng.choice(layouts)
-    # We will return the list so the caller can choose, or implement logic here.
-    # But to match the signature requested:
-
-    # If name is an integer index
-    if isinstance(name, int) and 0 <= name < len(LAYOUT_PRESETS):
-        return LAYOUT_PRESETS[name]
-
-    # Default fallback
-    return LAYOUT_PRESETS[0]

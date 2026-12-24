@@ -10,7 +10,7 @@ value (0-9) represents blend weight: 0 = fully effect_a, 9 = fully effect_b.
 
 import math
 
-from procedural.types import Context, Cell, Buffer
+from procedural.types import Cell
 from procedural.core.mathx import clamp, smoothstep
 from procedural.core.noise import ValueNoise
 

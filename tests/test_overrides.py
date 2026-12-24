@@ -1,6 +1,7 @@
 """test 参数生效 - every option that is accepted must change the picture, or say why not"""
 
 import importlib.util
+import inspect
 import json
 import os
 import random
@@ -12,20 +13,23 @@ import pytest
 from PIL import Image, ImageStat
 
 from lib.ascii_convert import CHAR_SETS, add_market_overlay, image_to_ascii_art
+from lib.box_chars import GRADIENTS
 from lib.fonts import get_font
 from lib.kaomoji_data import KAOMOJI_SINGLE
 from procedural.compositor import BlendMode, CompositeEffect, MaskedCompositeEffect
 from procedural.effects import EFFECT_REGISTRY, get_effect
-from procedural.effects.params import EFFECT_PARAMS, matching_effects
+from procedural.effects.params import EFFECT_PARAMS, PARAM_CHOICES, matching_effects
 from procedural.effects.variants import VARIANT_REGISTRY
 from procedural.flexible import FlexiblePipeline
 from procedural.flexible.cppn import CPPNEffect
 from procedural.flexible.emotion import VAD_ANCHORS, find_emotion_words, text_to_emotion
 from procedural.flexible.grammar import COMPOSITION_MASKS, VisualGrammar
 from procedural.flexible.modulator import modulate_visual_params
-from procedural.masks import MASK_REGISTRY
+from procedural.masks import MASK_PARAMS, MASK_REGISTRY
 from procedural.palette import COLOR_SCHEMES
+from procedural.postfx import POSTFX_REGISTRY
 from procedural.style_presets import STYLE_PRESETS, resolve_style
+from procedural.transforms import TRANSFORM_REGISTRY
 from procedural.types import Cell, Context
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -651,26 +655,180 @@ def doc(path):
         return f.read()
 
 
+def reference(name):
+    return doc(f"skills/viz-ascii-art/references/{name}.md")
+
+
+def section(text, title):
+    """取一节，到下一个同级标题为止 - One section, up to the next heading of its level"""
+    return re.split(r"^## ", text.split(f"\n## {title}")[1], flags=re.M)[0]
+
+
+def table(text):
+    """表格各行，去掉表头 - Table rows without the header"""
+    lines = re.findall(r"^\|(.+)\|$", text, flags=re.M)
+    rows = [[cell.strip() for cell in line.split(" | ")] for line in lines]
+    return [row for row, line in zip(rows, lines) if set(line) - set("-| ")][1:]
+
+
+def names(text):
+    return re.findall(r"`(\w+)`", text)
+
+
+def params_with_defaults(cell):
+    """`segments=6` (3-12), `cx=0.5` → {"segments": (6, (3, 12)), "cx": (0.5, None)}"""
+    found = {}
+    pattern = r"`(\w+)=([^`]+)`(?: \((-?[\d.]+)-(-?[\d.]+)\))?"
+    for name, default, low, high in re.findall(pattern, cell):
+        try:
+            default = json.loads(default)
+        except json.JSONDecodeError:
+            pass  # 名字，如 circle - a name such as circle
+        found[name] = (default, (float(low), float(high)) if low else None)
+    return found
+
+
 class TestDocs:
+    """选项的名称、默认值和范围只写在 skill 的参考文件里 - One written copy, checked against the code"""
+
+    def test_effect_tables_match_the_code(self):
+        parts = re.split(r"^### (\w+)$", reference("EFFECTS"), flags=re.M)
+        ranges = {}
+        for name, text in zip(parts[1::2], parts[2::2]):
+            rows = table(re.split(r"^## ", text, flags=re.M)[0])
+            defaults = {
+                row[0]: None if row[1] == "image seed" else json.loads(row[1]) for row in rows
+            }
+            assert defaults == EFFECT_PARAMS[name], name
+            for param, _, span, _ in rows:
+                numbers = re.fullmatch(r"(-?[\d.]+)-(-?[\d.]+)", span)
+                if numbers:
+                    ranges[name, param] = tuple(map(float, numbers.groups()))
+                elif span not in ("bool", "int"):
+                    assert span.split("/") == list(PARAM_CHOICES[param]), (name, param)
+        assert set(parts[1::2]) == set(EFFECT_PARAMS)
+
+        used = [
+            (effect, param, value)
+            for effect, variants in VARIANT_REGISTRY.items()
+            for variant in variants
+            for param, span in variant["params"].items()
+            if isinstance(span, tuple)
+            for value in span
+        ]
+        for seed in range(400):
+            rng = random.Random(seed)
+            spec = VisualGrammar(seed=seed).generate(
+                energy=rng.random(), structure=rng.random(), intensity=rng.random()
+            )
+            used += [(spec.bg_effect, *item) for item in spec.bg_params.items()]
+        for effect, param, value in used:
+            low, high = ranges.get((effect, param), (float("-inf"), float("inf")))
+            if isinstance(value, (int, float)):
+                assert low <= value <= high, (effect, param, value)
+
+    def test_kaomoji_examples_exist(self):
+        with open(os.path.join(_ROOT, "docs/kaomoji.md"), encoding="utf-8") as f:
+            rows = re.findall(r"^\| `(\w+)` \|(.*)\|$", f.read(), flags=re.M)
+        rows = [(category, text) for category, text in rows if category in KAOMOJI_SINGLE]
+        assert {category for category, _ in rows} == set(KAOMOJI_SINGLE)
+        for category, text in rows:
+            faces = [face.strip() for _, face in re.findall(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", text)]
+            assert len(faces) >= 3
+            assert set(faces) <= set(KAOMOJI_SINGLE[category]), category
+
     @pytest.mark.parametrize(
-        "path,heading",
+        "title,registry,skip,generate",
         [
-            ("docs/effects.md", r"^### \d+\. \w+ \(`procedural/(?:effects|flexible)/(\w+)\.py`\)"),
-            ("skills/viz-ascii-art/references/EFFECTS.md", r"^### (\w+)$"),
+            ("Domain Transforms", TRANSFORM_REGISTRY, ("u", "v"), "_generate_transform_params"),
+            ("PostFX Chain", POSTFX_REGISTRY, ("buffer", "_time", "_kw"), "_generate_postfx_params"),
         ],
     )
-    def test_effect_tables_match_the_code(self, path, heading):
-        sections = re.split(heading, doc(path), flags=re.M)
-        seen = set()
-        for name, text in zip(sections[1::2], sections[2::2]):
-            if name not in EFFECT_PARAMS:
-                continue
-            text = re.split(r"^## ", text, flags=re.M)[0]
-            names = re.findall(r"^\| `?(\w+)`? \|", text, flags=re.M)
-            names = {n for n in names if n not in ("Param", "参数")}
-            assert names == set(EFFECT_PARAMS[name]), f"{path}: {name}"
-            seen.add(name)
-        assert seen == set(EFFECT_PARAMS)
+    def test_chain_tables_match_the_code(self, title, registry, skip, generate):
+        rows = table(section(reference("COMPOSITION"), title).split("\n###")[0])
+        assert {names(row[0])[0] for row in rows} == set(registry)
+        for row in rows:
+            name = names(row[0])[0]
+            written = params_with_defaults(" ".join(row[1:]))
+            signature = inspect.signature(registry[name]).parameters
+            assert {k: v[0] for k, v in written.items()} == {
+                k: p.default for k, p in signature.items() if k not in skip
+            }, name
+            for seed in range(200):
+                grammar = VisualGrammar(seed=seed)
+                for param, value in getattr(grammar, generate)(name, seed / 199).items():
+                    if param != "type":
+                        value = value["base"] if isinstance(value, dict) else value
+                        low, high = written[param][1]
+                        assert low <= value <= high, (name, param, value)
+
+    def test_mask_table_matches_the_code(self):
+        rows = table(section(reference("COMPOSITION"), "Spatial Masks"))
+        assert {names(row[0])[0] for row in rows} == set(MASK_REGISTRY)
+
+        def weights(name, params):
+            mask = MASK_REGISTRY[name]()
+            ctx = Context(40, 40, 0.0, 0, 5, random.Random(5), params)
+            state = mask.pre(ctx, None)
+            return [mask.main(x, y, ctx, state).char_idx for y in range(40) for x in range(40)]
+
+        for row in rows:
+            name = names(row[0])[0]
+            written = {k: v[0] for k, v in params_with_defaults(row[2]).items()}
+            assert set(written) == set(MASK_PARAMS[name]), name
+            assert weights(name, {f"mask_{k}": v for k, v in written.items()}) == weights(name, {})
+            ring = {"mask_sdf_shape": "ring"} if name == "sdf" else {}
+            assert weights(name, {f"mask_{k}": v for k, v in written.items()} | ring) == weights(
+                name, ring
+            )
+
+    def test_variant_and_mode_tables_match_the_code(self):
+        text = reference("COMPOSITION")
+        variants = {
+            row[0].split()[0]: row[1].split(", ") for row in table(section(text, "Structural Variants"))
+        }
+        assert variants == {k: [v["name"] for v in vs] for k, vs in VARIANT_REGISTRY.items()}
+        modes = {names(row[0])[0]: names(row[1]) for row in table(section(text, "Composition Modes"))}
+        assert modes.pop("blend") == ["mix"]
+        assert {k: set(v) for k, v in modes.items()} == {
+            k: set(v) for k, v in COMPOSITION_MASKS.items()
+        }
+
+    def test_emotion_table_matches_the_code(self):
+        rows = table(reference("EMOTIONS"))
+        written = {row[0].strip("*"): tuple(map(float, row[2:5])) for row in rows}
+        assert written == {name: ev.as_tuple() for name, ev in VAD_ANCHORS.items()}
+
+    def test_visual_option_lists_match_the_code(self):
+        text = reference("VISUAL_OPTIONS")
+
+        def first_column(title):
+            return {names(row[0])[0] for row in table(section(text, title))}
+
+        assert first_column("Layouts") == viz_cli._VALID_LAYOUTS
+        assert first_column("Color Schemes") == {*COLOR_SCHEMES, "default"}
+        assert set(names(section(text, "Decorations"))) == viz_cli._VALID_DECORATIONS
+        assert set(names(section(text, "Blend Modes"))) - {"overlay"} == viz_cli._VALID_BLEND_MODES
+        listed = []
+        for category, gradients in table(section(text, "ASCII Gradients")):
+            assert category.endswith(f"({len(names(gradients))})"), category
+            listed += names(gradients)
+        assert sorted(listed) == sorted(GRADIENTS)
+
+    def test_style_lists_match_the_code(self):
+        parts = re.split(r"^### `(\w+)`.*$", reference("STYLES"), flags=re.M)
+        assert parts[1::2] == list(STYLE_PRESETS)
+        for name, text in zip(parts[1::2], parts[2::2]):
+            fields = dict(re.findall(r"^- \*\*(\w+)\*\*: (.+)$", text, flags=re.M))
+            preset = STYLE_PRESETS[name]
+            assert fields["Effects"].split(", ") == preset["effects"], name
+            assert fields["Gradients"].split(", ") == preset["gradients"], name
+            for field, key in (("Transforms", "transforms"), ("PostFX", "postfx")):
+                written = [
+                    [] if chain == "none" else re.findall(r"[a-z]+(?:_[a-z]+)*(?![^(]*\))", chain)
+                    for chain in fields[field].split(", ")
+                ]
+                assert written == [[fx["type"] for fx in chain] for chain in preset[key]], name
 
     @pytest.mark.parametrize(
         "path",
@@ -702,16 +860,6 @@ class TestDocs:
             output = cli(capsys, tmp_path, payload)
             assert output["status"] == "ok" and "warnings" not in output, (example, output)
         assert examples or path.endswith("STYLES.md")
-
-    def test_flexible_doc_quotes_the_real_anchors(self):
-        quoted = re.findall(
-            r"(\w+)\s+\(\s*([+-]?\d\.\d+),\s*([+-]?\d\.\d+),\s*([+-]?\d\.\d+)\)",
-            doc("docs/flexible.md"),
-        )
-        anchors = [(n, v) for n, *v in quoted if n in VAD_ANCHORS]
-        assert len(anchors) >= 10
-        for name, values in anchors:
-            assert tuple(map(float, values)) == VAD_ANCHORS[name].as_tuple(), name
 
     def test_face_count(self):
         faces = sum(len(v) for v in KAOMOJI_SINGLE.values())

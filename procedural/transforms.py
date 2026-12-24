@@ -25,9 +25,9 @@ Applied before an effect's main() call to remap coordinates.
 import math
 
 try:
-    from procedural.core.mathx import clamp, fract, TAU, PI
+    from procedural.core.mathx import clamp, fract, TAU
 except ImportError:
-    from viz.procedural.core.mathx import clamp, fract, TAU, PI
+    from viz.procedural.core.mathx import clamp, fract, TAU
 
 
 def _resolve_animated_kwargs(kwargs, time):

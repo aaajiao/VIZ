@@ -133,7 +133,7 @@ def buffer_to_image(
     注意:
         - Cell.char_idx 通过 palette.char_at_value() 映射到实际字符
         - Cell.bg 为 None 时背景透明 (保持黑色)
-        - 使用 DejaVuSansMono 等宽字体，失败则使用默认字体
+        - 使用随包的 Unifont JP (lib/fonts.py)
     """
     if not buffer or not buffer[0]:
         raise ValueError("Buffer is empty")

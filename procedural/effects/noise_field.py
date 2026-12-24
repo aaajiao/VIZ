@@ -15,7 +15,7 @@
     4. 噪声值 (0-1) 映射到字符和颜色
 
 参考:
-    - play.core/doom_flame.js - ValueNoise 实现
+    - play.core/src/programs/demos/doom_flame.js - ValueNoise 实现
     - Perlin Noise 经典论文
 
 用法::
@@ -40,13 +40,12 @@
     cell = noise.main(80, 80, ctx, state)
 """
 
-import math
 from typing import Any
 
 from procedural.types import Context, Cell, Buffer
 from procedural.core.noise import ValueNoise
 from procedural.core.mathx import clamp
-from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
+from procedural.palette import resolve_color
 from .base import BaseEffect
 
 __all__ = ["NoiseFieldEffect"]
