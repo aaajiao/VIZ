@@ -21,11 +21,8 @@ def run_cli(args, stdin=None, cwd=None):
 
 
 def parse_json_output(result):
-    for line in result.stdout.strip().split("\n"):
-        line = line.strip()
-        if line.startswith("{"):
-            return json.loads(line)
-    raise ValueError(f"No JSON found in output: {result.stdout}")
+    """stdout 必须整个就是一个 JSON 对象"""
+    return json.loads(result.stdout)
 
 
 class TestCapabilities:

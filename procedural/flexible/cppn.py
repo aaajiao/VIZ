@@ -110,8 +110,8 @@ class CPPNEffect(BaseEffect):
         color_mode: str = "hsv",
     ):
         self.seed = seed
-        self.num_hidden = num_hidden
-        self.layer_size = layer_size
+        self.num_hidden = max(1, int(num_hidden))
+        self.layer_size = max(1, int(layer_size))
         self.use_radial = use_radial
         self.use_time = use_time
         self.color_mode = color_mode

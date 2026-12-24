@@ -54,7 +54,9 @@ More fields (overlay, color_scheme, palette, transforms, postfx, composition, ma
 {"status":"error","message":"Invalid --vad: vad requires exactly 3 values (V,A,D), got 2"}
 ```
 
-Always check **both** exit code and `status` field.
+Always check **both** exit code and `status` field. stdout is a single JSON object; progress goes to stderr.
+
+If the command feeding the pipe is slow (over 3 seconds before its first byte), add `--input -` so VIZ waits for it. `--input file.json` reads a file instead of stdin.
 
 ### Discover Options at Runtime
 

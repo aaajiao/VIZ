@@ -47,7 +47,7 @@ echo '{"emotion":"panic","video":true}' | python3 viz.py generate --output-dir .
 | `metrics` | list[string] | 数据指标（如 `["BTC: $92k", "ETH: $4.2k"]`） |
 | `body` | string | 正文文本（用于情绪推断兜底） |
 | `title` | string | 叠加标题 |
-| `timestamp` | string | 时间戳显示 |
+| `timestamp` | string \| null | 时间戳显示。有 `headline`/`metrics`/`body` 时默认画当前时间，传 `null` 不画 |
 
 ### 进阶字段
 
@@ -400,7 +400,7 @@ echo '{"emotion": "euphoria", "width": 1080, "height": 1920}' | python3 viz.py g
 | 内部渲染 | 自动缩放（~输出 ÷ 6.75，最近邻上采样），背景通过第二渲染通道生成纹理（~750k 种组合） |
 | 颜色 | 7 种内置方案 + `palette` 自定义任意调色盘 |
 | 输出目录 | 必须通过 CLI `--output-dir` 显式指定 |
-| 文件命名 | `viz_{timestamp}_s{seed}.{png\|gif}`，同名 `.json` 保存输入参数 |
+| 文件命名 | `viz_{timestamp}_s{seed}.{png\|gif}`，同名 `.json` 保存重放这一张图所需的参数；同一秒内重名时加 `-2`、`-3` |
 
 ---
 
@@ -444,10 +444,10 @@ echo '{"emotion": "euphoria", "width": 1080, "height": 1920}' | python3 viz.py g
 
 **错误**（exit code 1）:
 ```json
-{"status": "error", "message": "Invalid emotion name: xyz"}
+{"status": "error", "message": "Invalid seed: expected an integer, got 'abc'"}
 ```
 
-所有错误路径均以 exit code 1 退出，并在 stdout 输出结构化 JSON 错误。调用方应同时检查 exit code 和 `status` 字段。
+所有错误路径（包括命令行参数写错）均以 exit code 1 退出，并在 stdout 输出结构化 JSON 错误。调用方应同时检查 exit code 和 `status` 字段。进度和 traceback 只写到 stderr，stdout 整个就是一个 JSON，可以直接解析。
 
 ---
 
@@ -470,6 +470,15 @@ stdin JSON 是首选，但 CLI 参数也可用（会覆盖 stdin 同名值）：
 ```bash
 python3 viz.py generate --emotion panic --headline "CRASH" --video --seed 42 --output-dir ./runs/panic
 ```
+
+输入 JSON 的三种来源：
+
+| 写法 | 行为 |
+|------|------|
+| 不加 `--input` | 自动检测 stdin。管道打开后最多等 3 秒，数据一旦开始到达就读到结束；一直没有数据则忽略 stdin，并在 `warnings` 里说明 |
+| `--input -` | 一直等 stdin 读完，适合上游要跑很久的管道 |
+| `--input file.json` | 从文件读，不碰 stdin |
+
 
 ---
 
@@ -512,4 +521,4 @@ skills/viz-ascii-art/
 2. **输入宽松，输出确定** — 所有字段可选，VIZ 自动推断缺失参数
 3. **同一输入，千变万化** — 相同情绪 + 不同种子 = 无限视觉变体（背景纹理由第二渲染通道自动生成，不需要额外输入）
 4. **结构化输出** — stdout 始终返回 JSON，便于程序解析
-5. **可复现** — 指定 `seed` 即可精确复现任何输出，每次生成自动保存输入参数为同名 `.json`
+5. **可复现** — 同一版本下，相同输入 + 相同 `seed` 得到逐字节相同的文件。每张图旁边的同名 `.json` 可以直接重放：`viz generate --input <那个 .json> --output-dir ./replay`。画面上带默认时间戳时，直接重跑原命令会画上新的时间，要用 `.json` 重放或自己传 `timestamp`

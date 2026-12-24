@@ -385,10 +385,13 @@ def deco_circuit(ctx: DecoContext) -> list[TextSprite]:
 
     node_count = rng.randint(4, 10)
     trace_color = tuple(max(0, int(c) - 20) for c in color)
+    # 小画布上收窄边距，避免空区间 - Shrink the margin on small canvases
+    mx = min(m * 2, ctx.w // 4)
+    my = min(m * 2, ctx.h // 4)
 
     for _ in range(node_count):
-        nx = rng.randint(m * 2, ctx.w - m * 2)
-        ny = rng.randint(m * 2, ctx.h - m * 2)
+        nx = rng.randint(mx, ctx.w - mx)
+        ny = rng.randint(my, ctx.h - my)
 
         node_char = rng.choice([bs["cross"], bs["lt"], bs["rt"], bs["tt"], bs["bt"]])
         decos.append(

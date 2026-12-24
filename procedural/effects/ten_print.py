@@ -61,7 +61,7 @@ class TenPrintEffect(BaseEffect):
 
     def pre(self, ctx: Context, buffer: Buffer) -> dict[str, Any]:
         """预处理 - 提取参数并创建噪声实例"""
-        cell_size = ctx.params.get("cell_size", 6)
+        cell_size = max(1, ctx.params.get("cell_size", 6))
         probability = ctx.params.get("probability", 0.5)
         speed = ctx.params.get("speed", 1.0)
 

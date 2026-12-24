@@ -127,8 +127,8 @@ class SandGameEffect(BaseEffect):
             状态字典
         """
         spawn_rate = ctx.params.get("spawn_rate", 0.3)
-        gravity_speed = ctx.params.get("gravity_speed", 2)
-        particle_types = ctx.params.get("particle_types", 2)
+        gravity_speed = max(0, int(ctx.params.get("gravity_speed", 2)))
+        particle_types = max(1, int(ctx.params.get("particle_types", 2)))
         warmth = ctx.params.get("warmth", None)
         saturation = ctx.params.get("saturation", None)
 

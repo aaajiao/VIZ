@@ -152,7 +152,7 @@ class NoiseMask:
 
     def pre(self, ctx, buffer):
         scale = ctx.params.get("mask_noise_scale", 0.05)
-        octaves = ctx.params.get("mask_noise_octaves", 3)
+        octaves = max(1, int(ctx.params.get("mask_noise_octaves", 3)))
         threshold = ctx.params.get("mask_threshold", 0.5)
         softness = ctx.params.get("mask_softness", 0.15)
         seed_offset = ctx.params.get("mask_seed_offset", 777)
@@ -250,4 +250,30 @@ MASK_REGISTRY = {
     "radial": RadialMask,
     "noise": NoiseMask,
     "sdf": SDFMask,
+}
+
+# 每种遮罩读取的参数，省略 `mask_` 前缀 - Params each mask reads, without the `mask_` prefix
+MASK_PARAMS = {
+    "horizontal_split": ("split", "softness", "anim_speed"),
+    "vertical_split": ("split", "softness", "anim_speed"),
+    "diagonal": ("split", "softness", "angle", "anim_speed"),
+    "radial": ("center_x", "center_y", "radius", "softness", "invert", "anim_speed"),
+    "noise": (
+        "noise_scale",
+        "noise_octaves",
+        "threshold",
+        "softness",
+        "seed_offset",
+        "anim_speed",
+    ),
+    "sdf": (
+        "sdf_shape",
+        "center_x",
+        "center_y",
+        "sdf_size",
+        "softness",
+        "invert",
+        "sdf_thickness",
+        "anim_speed",
+    ),
 }

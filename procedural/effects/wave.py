@@ -93,7 +93,7 @@ class WaveEffect(BaseEffect):
                 - color_scheme: 颜色方案
         """
         # 从参数中提取配置
-        wave_count = ctx.params.get("wave_count", 5)
+        wave_count = max(1, int(ctx.params.get("wave_count", 5)))
         base_frequency = ctx.params.get("frequency", 0.1)
         amplitude = ctx.params.get("amplitude", 1.0)
         base_speed = ctx.params.get("speed", 1.0)
@@ -192,7 +192,9 @@ class WaveEffect(BaseEffect):
 
         # 归一化到 0-1 范围
         # wave_sum 范围: [-wave_count * amplitude, wave_count * amplitude]
-        value = (wave_sum / (wave_count * amplitude) + 1.0) / 2.0
+        # 振幅为 0 时是平面 - Zero amplitude is a flat field
+        peak = (wave_count * amplitude) or 1.0
+        value = (wave_sum / peak + 1.0) / 2.0
         value = clamp(value, 0.0, 1.0)
 
         # 自扭曲: 用波值偏移坐标并重新计算
@@ -202,7 +204,7 @@ class WaveEffect(BaseEffect):
             for i in range(wave_count):
                 wave_value2 = math.sin(warped_y * frequencies[i] + t * speeds[i])
                 wave_sum2 += wave_value2 * amplitude
-            value2 = (wave_sum2 / (wave_count * amplitude) + 1.0) / 2.0
+            value2 = (wave_sum2 / peak + 1.0) / 2.0
             value2 = clamp(value2, 0.0, 1.0)
             value = mix(value, value2, self_warp * 0.5)
 

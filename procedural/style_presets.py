@@ -92,7 +92,7 @@ STYLE_PRESETS = {
             [{"type": "threshold", "threshold": 0.5}],
             [{"type": "edge_detect"}, {"type": "invert"}],
         ],
-        "gradients": ["blocks_ultra", "blocks", "tech", "box_thick", "box_heavy"],
+        "gradients": ["blocks_ultra", "blocks", "tech", "box_thick", "box_thick_corner"],
     },
     "ethereal": {
         "effects": ["wobbly", "wave", "sand_game", "noise_field"],

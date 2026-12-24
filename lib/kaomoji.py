@@ -25,14 +25,36 @@ from lib.fonts import get_font
 ASCII_KAOMOJI = KAOMOJI_MULTILINE
 
 
-def draw_kaomoji(draw, x, y, mood, color, outline_color, size=1, rng=None):
+def pick_kaomoji(mood, rng=None):
     """
-    绘制颜文字（支持单行和多行格式）
+    选一个颜文字 - Pick one face for a mood
 
-    渲染策略:
-        - 优先从 KAOMOJI_SINGLE 精确匹配 mood，用单行渲染（品种最丰富）
+    选择策略:
+        - 优先从 KAOMOJI_SINGLE 精确匹配 mood（品种最丰富）
         - 如果 mood 不在 KAOMOJI_SINGLE 中，尝试 KAOMOJI_MULTILINE
         - 最终 fallback 到父类
+
+    参数:
+        mood: 情绪类型 ('happy', 'love', 'sad', 'angry', 'bull', 'bear', ...)
+        rng: random.Random 对象 (可选，用于可复现性)
+
+    返回:
+        单行颜文字为字符串，多行颜文字为字符串列表
+    """
+    _rng = rng or random
+    mood_lower = str(mood).lower()
+
+    for key in (mood_lower, _normalize_mood(mood_lower)):
+        if key in KAOMOJI_SINGLE:
+            return _rng.choice(KAOMOJI_SINGLE[key])
+        if key in KAOMOJI_MULTILINE:
+            return _rng.choice(KAOMOJI_MULTILINE[key])
+    return ""
+
+
+def draw_kaomoji(draw, x, y, mood, color, outline_color, size=1, rng=None, art=None):
+    """
+    绘制颜文字（支持单行和多行格式）
 
     参数:
         draw: PIL ImageDraw 对象
@@ -43,9 +65,8 @@ def draw_kaomoji(draw, x, y, mood, color, outline_color, size=1, rng=None):
         outline_color: 轮廓颜色 (RGB 元组或十六进制字符串)
         size: 缩放大小 (默认 1)
         rng: random.Random 对象 (可选，用于可复现性)
+        art: pick_kaomoji() 选好的颜文字 (可选，给定时不再随机选择)
     """
-    _rng = rng or random
-
     # 转换颜色格式（如果是十六进制字符串）
     if isinstance(color, str):
         color = _hex_to_rgb(color)
@@ -55,29 +76,13 @@ def draw_kaomoji(draw, x, y, mood, color, outline_color, size=1, rng=None):
     font_size = min(200, max(1, 10 * size))
     font = get_font(font_size)
 
-    # === 选择颜文字 ===
-    mood_lower = str(mood).lower()
+    if art is None:
+        art = pick_kaomoji(mood, rng)
 
-    # 策略 1: 精确匹配 KAOMOJI_SINGLE（最丰富）
-    if mood_lower in KAOMOJI_SINGLE:
-        face_text = _rng.choice(KAOMOJI_SINGLE[mood_lower])
-        _draw_single_line(draw, x, y, face_text, color, outline_color, font, size)
-        return
-
-    # 策略 2: 精确匹配 KAOMOJI_MULTILINE
-    if mood_lower in KAOMOJI_MULTILINE:
-        kaomoji = _rng.choice(KAOMOJI_MULTILINE[mood_lower])
-        _draw_multiline(draw, x, y, kaomoji, color, outline_color, font, size)
-        return
-
-    # 策略 3: 父类兜底
-    parent = _normalize_mood(mood_lower)
-    if parent in KAOMOJI_SINGLE:
-        face_text = _rng.choice(KAOMOJI_SINGLE[parent])
-        _draw_single_line(draw, x, y, face_text, color, outline_color, font, size)
-    elif parent in KAOMOJI_MULTILINE:
-        kaomoji = _rng.choice(KAOMOJI_MULTILINE[parent])
-        _draw_multiline(draw, x, y, kaomoji, color, outline_color, font, size)
+    if isinstance(art, str):
+        _draw_single_line(draw, x, y, art, color, outline_color, font, size)
+    else:
+        _draw_multiline(draw, x, y, art, color, outline_color, font, size)
 
 
 def _draw_single_line(draw, x, y, text, color, outline_color, font, size):

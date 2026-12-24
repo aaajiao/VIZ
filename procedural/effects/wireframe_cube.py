@@ -97,7 +97,7 @@ class WireframeCubeEffect(BaseEffect):
         speed_y = ctx.params.get("rotation_speed_y", 1.0)
         speed_z = ctx.params.get("rotation_speed_z", 0.3)
         scale = ctx.params.get("scale", 0.3)
-        thickness = ctx.params.get("edge_thickness", 0.015)
+        thickness = max(0.001, ctx.params.get("edge_thickness", 0.015))
 
         warmth = ctx.params.get("warmth", None)
         saturation = ctx.params.get("saturation", None)

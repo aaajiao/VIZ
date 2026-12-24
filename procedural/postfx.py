@@ -112,6 +112,7 @@ def postfx_scanlines(buffer, spacing=4, darkness=0.3, scroll_speed=0.0, _time=No
     w = len(buffer[0])
     if w == 0:
         return
+    spacing = max(1, spacing)
     # Scrolling offset: shift scanline pattern over time
     offset = 0
     if _time is not None and scroll_speed != 0.0:
@@ -175,6 +176,7 @@ def postfx_pixelate(buffer, block_size=4, pulse_speed=0.0, pulse_amp=0.0, _time=
     # Pulsing: modulate block_size over time
     if _time is not None and pulse_speed != 0.0:
         block_size = max(2, int(block_size + pulse_amp * math.sin(_time * pulse_speed * 2 * math.pi)))
+    block_size = max(1, int(block_size))
     for by in range(0, h, block_size):
         for bx in range(0, w, block_size):
             total_idx = 0

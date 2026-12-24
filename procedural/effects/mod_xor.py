@@ -90,7 +90,7 @@ class ModXorEffect(BaseEffect):
         operation = ctx.params.get("operation", "xor")
         layers = ctx.params.get("layers", 1)
         speed = ctx.params.get("speed", 0.5)
-        zoom = ctx.params.get("zoom", 1.0)
+        zoom = ctx.params.get("zoom", 1.0) or 1.0  # 0 会除零 - 0 would divide by zero
 
         op_func = _OPERATIONS.get(operation, _op_xor)
 

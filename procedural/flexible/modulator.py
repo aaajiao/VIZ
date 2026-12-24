@@ -242,7 +242,10 @@ def modulate_visual_params(
     offset = 0
 
     for key, value in params.items():
-        if isinstance(value, (int, float)):
+        if isinstance(value, bool) or key.startswith("mask_"):
+            # 开关和遮罩参数按给定的值使用 - Switches and mask params stay as given
+            result[key] = value
+        elif isinstance(value, (int, float)):
             offset += 1
             n = noise.fbm(t * 0.1 + offset * 7.3, offset * 13.7, octaves=2)
             deviation = (n * 2.0 - 1.0) * drift_amount

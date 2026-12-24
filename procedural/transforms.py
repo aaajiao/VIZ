@@ -116,7 +116,7 @@ def kaleidoscope(u, v, segments=6, cx=0.5, cy=0.5):
     r = math.sqrt(dx * dx + dy * dy)
     theta = math.atan2(dy, dx)
 
-    seg_angle = TAU / segments
+    seg_angle = TAU / (segments or 1)  # 0 按 1 段处理 - treat 0 as a single segment
     # Which segment are we in (for mirror decision)
     seg_idx = int(math.floor(((theta % TAU) / seg_angle)))
     # Fold angle into one segment

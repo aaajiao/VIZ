@@ -49,7 +49,7 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 
 **Emotion system**: VAD (Valence-Arousal-Dominance) continuous space with 34 anchors in `procedural/flexible/emotion.py`. Each axis -1 to +1. Drives all visual parameters.
 
-**Content flow**: stdin JSON or CLI args -> `make_content()` sanitizes + warns -> `FlexiblePipeline` -> rendered image -> stdout JSON with path. Errors exit code 1 with `{"status":"error"}`. Successful output includes optional `"warnings"` list when inputs were clamped/truncated. Output schema is per-command (`generate` vs `convert`).
+**Content flow**: stdin JSON, `--input FILE|-`, or CLI args -> `make_content()` sanitizes + warns -> `FlexiblePipeline` -> rendered image -> stdout JSON with path. All errors, argparse ones included, exit code 1 with `{"status":"error"}`. stdout carries that one JSON object only; progress and tracebacks go to stderr. Successful output includes optional `"warnings"` list when inputs were clamped/truncated. Output schema is per-command (`generate` vs `convert`).
 
 **Director Mode**: CLI args `--transforms`, `--postfx`, `--blend-mode`, `--overlay`, `--overlay-mix`, `--composition`, `--mask`, `--variant`, `--color-scheme` expose all composition dimensions for precise AI control. Grammar diversity jitter ensures varied output even in delegate mode.
 
@@ -73,7 +73,7 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 - **Docstrings**: Bilingual Chinese/English format: `"""生成可视化 - Generate visualization"""`
 - **Font loading**: Always provide fallback with `try: truetype() except: load_default()`
 - **Canvas**: Default 1080x1080 (configurable via `--width`/`--height`, 120-3840px), post-process with filter (sharpen/blur/detail/none) + contrast (0.7-1.8)
-- **Output paths**: `viz_{timestamp}_s{seed}.{png|gif}` in `--output-dir` (required), with companion `.json` containing input params for reproducibility
+- **Output paths**: `viz_{timestamp}_s{seed}.{png|gif}` in `--output-dir` (required), with companion `.json` that replays that one image via `--input`. Same version + same input + same seed must give the same bytes: draw every random choice from an RNG derived from the seed, never from the global `random` module
 
 ## Where to Make Changes
 
