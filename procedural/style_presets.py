@@ -7,6 +7,8 @@ emotion-only 和 Director Mode 之间的中间层。
 
 import random
 
+from procedural.effects.params import matching_effects
+
 STYLE_PRESETS = {
     "geometric": {
         "effects": ["sdf_shapes", "wireframe_cube", "mod_xor", "ten_print"],
@@ -150,21 +152,22 @@ def resolve_style(style_name, seed, existing_overrides=None):
     if existing_overrides is None:
         existing_overrides = {}
 
-    # Effect
+    # Effect. 用户指定了变体或参数时，只从适用的效果里选，没有就交给管线
+    # With an explicit variant or params, pick only effects they apply to, or
+    # leave the choice to the pipeline if this preset has none
     if "effect" not in existing_overrides:
-        overrides["effect"] = rng.choice(preset["effects"])
+        matching = matching_effects(
+            existing_overrides.get("variant"), existing_overrides.get("params") or ()
+        )
+        effects = [e for e in preset["effects"] if e in matching]
+        if effects:
+            overrides["effect"] = rng.choice(effects)
 
-    # Transforms
+    # Transforms / PostFX. 池里的空列表表示不用 - An empty list in the pool means none
     if "domain_transforms" not in existing_overrides:
-        transforms = rng.choice(preset["transforms"])
-        if transforms:
-            overrides["domain_transforms"] = transforms
-
-    # PostFX
+        overrides["domain_transforms"] = rng.choice(preset["transforms"])
     if "postfx_chain" not in existing_overrides:
-        postfx = rng.choice(preset["postfx"])
-        if postfx:
-            overrides["postfx_chain"] = postfx
+        overrides["postfx_chain"] = rng.choice(preset["postfx"])
 
     # Gradient
     if "gradient" not in existing_overrides:

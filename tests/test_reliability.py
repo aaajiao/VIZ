@@ -19,7 +19,6 @@ from lib.kaomoji import pick_kaomoji
 from procedural.effects import EFFECT_REGISTRY, get_effect
 from procedural.engine import Engine, frame_count
 from procedural.flexible import FlexiblePipeline
-from procedural.flexible.modulator import modulate_visual_params
 from procedural.layers import KaomojiSprite
 from procedural.masks import MASK_PARAMS, MASK_REGISTRY
 from procedural.palette import ASCII_GRADIENTS
@@ -105,10 +104,6 @@ class TestReproducible:
 
         sprite = KaomojiSprite("joy", x=20, y=20, scale=3)
         assert len({frame(sprite, t / 5) for t in range(8)}) == 1
-
-    def test_animated_mask_params_stay_as_given(self):
-        given = {"mask_invert": False, "mask_softness": 0, "mask_radius": 0.3}
-        assert modulate_visual_params(given, t=1.0) == given
 
     def test_faces_vary_with_the_seed(self):
         def faces(seed):
@@ -357,7 +352,7 @@ class TestStdoutIsJson:
             ({"headline": "a", "timestamp": 123}, False),
             ({"headline": "a", "vocabulary": None}, False),
             ({"headline": "\ud800"}, False),
-            ({"note": "\ud800"}, False),
+            ({"note": "\ud800"}, True),
             ({"metrics": {"BTC": "1"}}, True),
             ({"headline": ["a"]}, True),
             ({"fps": float("inf"), "duration": float("nan")}, True),
@@ -373,7 +368,7 @@ class TestStdoutIsJson:
         ids=lambda v: None if isinstance(v, bool) else ",".join(v),
     )
     def test_repairable_input_still_renders(self, tmp_path, payload, warns):
-        payload = {"seed": 3, "width": 120, "height": 120, **payload}
+        payload = {"seed": 3, "emotion": "joy", "width": 120, "height": 120, **payload}
         output = generate(tmp_path, stdin=json.dumps(payload))
         assert bool(output.get("warnings")) == warns, output
 

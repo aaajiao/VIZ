@@ -386,7 +386,7 @@ Generate 5 variations with different seeds:
 }
 ```
 
-Output: 5 PNG files with seeds 1-5, same emotion but different visual arrangements.
+Output: 5 PNG files with consecutive seeds, starting from `seed` or from a random one. Same emotion, different visuals.
 
 ### Reproducible Output
 
@@ -409,7 +409,7 @@ viz generate --input ./runs/out/viz_20260203_120000_s42.json --output-dir ./runs
 
 ## CLI Alternative
 
-All JSON fields can also be passed via CLI args:
+Most JSON fields can also be passed via CLI args. `body` is `--text`; `params`, `timestamp` and `vocabulary` work in JSON only:
 
 ```bash
 # Equivalent to JSON example

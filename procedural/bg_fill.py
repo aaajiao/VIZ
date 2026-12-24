@@ -68,7 +68,7 @@ def bg_fill(buffer, w, h, seed, spec):
     time = spec.get("_time", 0.0)
 
     # 1. 实例化背景 effect
-    bg_effect = _create_effect(effect_name, seed)
+    bg_effect = _create_effect(effect_name, seed, effect_params)
     if bg_effect is None:
         return
 
@@ -171,14 +171,19 @@ def bg_fill(buffer, w, h, seed, spec):
             cell.bg = (r, g, b)
 
 
-def _create_effect(name, seed):
+def _create_effect(name, seed, params):
     """创建 effect 实例 - Create effect instance"""
     if name == "cppn":
-        try:
-            from procedural.flexible.cppn import CPPNEffect
-            return CPPNEffect(seed=seed ^ 0xCE, num_hidden=3, layer_size=8)
-        except ImportError:
-            pass
+        from procedural.flexible.cppn import CPPNEffect
+
+        # 背景层限制网络大小，否则比前景还慢
+        # Cap the network size: a background must not cost more than the foreground
+        capped = {
+            **params,
+            "num_hidden": min(3, params.get("num_hidden", 3)),
+            "layer_size": min(8, params.get("layer_size", 8)),
+        }
+        return CPPNEffect.from_params(capped, seed ^ 0xCE)
 
     if name in EFFECT_REGISTRY:
         return get_effect(name)

@@ -85,14 +85,7 @@ Run `viz capabilities --format json` for the complete list of 73 gradients and a
 
 ### 在管线中的使用
 
-梯度名称通过 `grammar.py` 的 `_choose_gradient()` 选择（全部 73 种均在自动选择池中），由 `energy` 和 `structure` 参数驱动权重：
-
-```
-高 energy + 高 structure -> box_thick, box_cross, diagonal, blocks
-低 energy + 低 structure -> organic, circles, braille_density, sparkles
-高 energy + 低 structure -> glitch, cyber, arrows_lg, cp437_retro
-低 energy + 高 structure -> dots_density, geometric, vbar, hbar
-```
+梯度由 `grammar.py` 的 `_choose_gradient()` 从全部 73 种里均匀随机选择。
 
 也可通过 Director Mode（CLI `--gradient` 或 JSON `gradient` 字段）精确指定。
 

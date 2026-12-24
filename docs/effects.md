@@ -72,9 +72,7 @@ effect = get_effect('plasma')  # 工厂函数，返回实例
 |------|------|--------|------|
 | `frequency` | 0.005-0.35 | 0.05 | 波纹密度 |
 | `speed` | 0.1-7.0 | 1.0 | 动画速度 |
-| `color_phase` | 0.0-1.0 | 0.0 | 颜色偏移 |
-| `warmth` | 0.0-1.0 | — | 连续色温（柔性管线） |
-| `saturation` | 0.0-1.0 | — | 连续饱和度（柔性管线） |
+| `color_phase` | 0.0-1.0 | 0.0 | 颜色偏移（0 和 1 是同一个位置） |
 | | | | **变形参数（Deformation）** |
 | `self_warp` | 0.0-1.0 | 0.0 | 自扭曲（输出反馈坐标偏移） |
 | `noise_injection` | 0.0-1.0 | 0.0 | 噪声注入（坐标随机偏移） |
@@ -99,8 +97,6 @@ effect = get_effect('plasma')  # 工厂函数，返回实例
 | 参数 | 范围 | 默认值 | 说明 |
 |------|------|--------|------|
 | `intensity` | 0.5-3.0 | 1.0 | 火焰强度 |
-| `warmth` | 0.0-1.0 | — | 连续色温 |
-| `saturation` | 0.0-1.0 | — | 连续饱和度 |
 
 **字符梯度：** `"  ..::░░▒▒▓▓██"`（空白到实心）
 
@@ -115,7 +111,7 @@ effect = get_effect('plasma')  # 工厂函数，返回实例
 **算法：**
 - 对每个波 `i`：`freq_i = frequency * (1 + i * 0.4)`
 - 叠加：`wave_sum = Σ sin(y * freq_i + t * speed_i) * amplitude`
-- 归一化到 [0, 1]
+- 按 `wave_count` 归一化到 [0, 1]，超出的部分截断
 
 以 Y 轴为主方向，产生水平波纹效果。
 
@@ -125,9 +121,8 @@ effect = get_effect('plasma')  # 工厂函数，返回实例
 |------|------|--------|------|
 | `wave_count` | 1-10 | 5 | 叠加波数 |
 | `frequency` | 0.005-0.35 | 0.1 | 基础频率 |
-| `amplitude` | 0.5-3.0 | 1.0 | 波幅 |
+| `amplitude` | 0.5-3.0 | 1.0 | 波幅，越大明暗对比越强 |
 | `speed` | 0.1-7.0 | 1.0 | 动画速度 |
-| `color_scheme` | — | `"ocean"` | 配色方案 |
 | | | | **变形参数（Deformation）** |
 | `self_warp` | 0.0-1.0 | 0.0 | 自扭曲（波值反馈坐标偏移） |
 | `noise_injection` | 0.0-1.0 | 0.0 | 噪声注入（坐标随机偏移） |
@@ -153,7 +148,8 @@ effect = get_effect('plasma')  # 工厂函数，返回实例
 | `freq_b` | 1-20 | 13.0 | 场 B 频率 |
 | `speed_a` | -5 ~ 5 | 0.5 | 场 A 旋转速度 |
 | `speed_b` | -5 ~ 5 | -0.3 | 场 B 旋转速度 |
-| `offset_a/b` | -0.5 ~ 0.5 | 0.0 | 中心偏移（不对称） |
+| `offset_a` | -0.5 ~ 0.5 | 0.0 | 场 A 中心偏移（不对称） |
+| `offset_b` | -0.5 ~ 0.5 | 0.0 | 场 B 中心偏移（不对称） |
 | | | | **变形参数（Deformation）** |
 | `distortion` | 0.0-1.0 | 0.0 | 极坐标噪声扭曲 |
 | `multi_center` | 1-4 | 1 | 干涉中心点数量 |
@@ -164,7 +160,7 @@ effect = get_effect('plasma')  # 工厂函数，返回实例
 
 ### 5. SDFShapesEffect (`procedural/effects/sdf_shapes.py`)
 
-SDF（有符号距离场）几何体 — 多个圆/方块的平滑混合。
+SDF（有符号距离场）几何体 — 多个圆、方块、圆环或十字的平滑混合。
 
 **算法：**
 1. 随机生成形状位置和半径
@@ -177,7 +173,7 @@ SDF（有符号距离场）几何体 — 多个圆/方块的平滑混合。
 | 参数 | 范围 | 默认值 | 说明 |
 |------|------|--------|------|
 | `shape_count` | 1-10 | 5 | 形状数量 |
-| `shape_type` | circle/box | circle | 形状类型 |
+| `shape_type` | circle/box/ring/cross | circle | 形状类型 |
 | `radius_min` | 0.02-0.1 | 0.05 | 最小半径 |
 | `radius_max` | 0.1-0.3 | 0.15 | 最大半径 |
 | `smoothness` | 0.05-0.3 | 0.1 | 混合平滑度 |
@@ -224,6 +220,19 @@ CPPN（组合模式生成网络）— 随机神经网络产生无限图案变化
 - 激活函数：sin, cos, tanh, abs, identity, gaussian, sigmoid, softplus, sin_abs（每层随机选择）
 
 不需要训练，纯函数映射 `(x, y) → 图案`。不同种子产生完全不同的视觉效果。
+
+**参数：**
+
+| 参数 | 范围 | 默认值 | 说明 |
+|------|------|--------|------|
+| `num_hidden` | 2-5 | 3 | 隐藏层数量 |
+| `layer_size` | 4-16 | 8 | 每层神经元数量，越大越慢 |
+| `use_radial` | bool | True | 输入中心距离，产生径向结构 |
+| `use_time` | bool | True | 输入时间，视频里图案会变化 |
+| `color_mode` | hsv/rgb | hsv | 网络自己的配色方式，指定 `color_scheme` / `palette` 时无效 |
+| `seed` | int | 画面的 seed | 网络权重的种子，固定后换 seed 也是同一个图案 |
+
+**默认配色：** 网络自己输出颜色。指定 `color_scheme` 或 `palette` 时从中取色。
 
 ---
 
@@ -290,7 +299,9 @@ Conway 生命游戏 — B3/S23 规则细胞自动机，追踪存活年龄映射�
 | `R1` | 0.5-3.0 | 1.0 | 小半径（截面半径） |
 | `R2` | 1.0-5.0 | 2.0 | 大半径（环心距） |
 | `rotation_speed` | 0.1-7.0 | 1.0 | 旋转速度 |
-| `light_x/y/z` | — | 0, 1, -1 | 光源方向分量 |
+| `light_x` | -1 ~ 1 | 0.0 | 光源方向 X 分量 |
+| `light_y` | -1 ~ 1 | 1.0 | 光源方向 Y 分量 |
+| `light_z` | -1 ~ 1 | -1.0 | 光源方向 Z 分量 |
 | | | | **变形参数（Deformation）** |
 | `surface_noise` | 0.0-1.0 | 0.0 | 表面噪声变形量 |
 | `asymmetry_x` | 0.3-2.0 | 1.0 | X 轴非均匀缩放 |
@@ -376,7 +387,7 @@ Conway 生命游戏 — B3/S23 规则细胞自动机，追踪存活年龄映射�
 | `distortion` | 0.0-1.0 | 0.0 | 极坐标噪声扭曲 |
 | `multi_center` | 1-4 | 1 | 多中心点数量 |
 
-**默认配色：** 直接 RGB（独立计算三通道）
+**默认配色：** 三个通道各自计算，所以有色差。指定配色或调色板时，先取三个通道的平均值，再从中取一个颜色，没有色差
 
 ---
 
@@ -421,7 +432,7 @@ Conway 生命游戏 — B3/S23 规则细胞自动机，追踪存活年龄映射�
 | `gravity_speed` | 1-5 | 2 | 每帧物理步数 |
 | `particle_types` | 1-3 | 2 | 颜色类型数量 |
 
-**默认配色：** 固定三种沙色（暖沙/红沙/蓝灰）
+**默认配色：** 固定三种沙色（暖沙/红沙/蓝灰）；有调色板时从中取三种颜色
 
 ---
 
@@ -493,6 +504,8 @@ composite = CompositeEffect(
 
 `mix` 参数控制 effect_b 的不透明度（0.0-1.0）。
 
+两个效果的参数互不影响：effect_a 读 `ctx.params`，effect_b 只读 `ctx.params["_overlay_params"]`。
+
 ### MaskedCompositeEffect（遮罩合成）
 
 `procedural/compositor.py` 同时提供 `MaskedCompositeEffect`，使用空间遮罩（`procedural/masks.py`）在不同区域混合两个效果：
@@ -518,16 +531,13 @@ masked = MaskedCompositeEffect(
 
 ## 颜色集成
 
-所有效果支持两种配色方式：
+`resolve_color()` 按这个顺序取色：
 
-1. **离散色方案**（旧系统）：`value_to_color(value, scheme_name)`
-   - 支持：`heat`, `rainbow`, `cool`, `matrix`, `plasma`, `ocean`, `fire`
+1. **调色板**：`ctx.params["_palette"]`。柔性管线总会设置它：默认是按 seed 生成的 16 色，`color_scheme` 指定的方案和用户的 `palette` 也以这种形式传入。背景填充有自己的一套按 seed 生成的颜色，`cppn` 默认用网络自己算出的颜色；指定了 `color_scheme` 或 `palette` 时，它们也跟着换。
+2. **连续色温**：`value_to_color_continuous(value, warmth, saturation)`，`ctx.params` 有 `warmth` 时使用。
+3. **命名方案**：`value_to_color(value, scheme_name)`，支持 `heat`, `rainbow`, `cool`, `matrix`, `plasma`, `ocean`, `fire`。
 
-2. **连续色温**（柔性管线）：`value_to_color_continuous(value, warmth, saturation)`
-   - `warmth`：0.0（冷蓝）→ 1.0（暖红）
-   - `saturation`：0.0（灰）→ 1.0（纯色）
-
-当 `ctx.params` 包含 `warmth` 时自动切换到连续模式。
+上面各效果的“默认配色”是第 3 种，只在直接用 `Engine` 渲染、没有传调色板时出现。
 
 ## 配色方案详细映射
 
@@ -549,7 +559,7 @@ masked = MaskedCompositeEffect(
 
 - **Domain Transforms** — rotate/zoom/spiral_warp 参数支持动画 kwargs 规格（linear/oscillate/ping_pong 三种模式）
 - **PostFX** — scanlines（scroll_speed）、vignette（pulse_speed/pulse_amp）、pixelate（pulse_speed/pulse_amp）、color_shift（drift_speed）
-- **Spatial Masks** — 所有 6 种遮罩通过 `mask_anim_speed` 参数控制边界动画
+- **Spatial Masks** — 所有 6 种遮罩通过 `anim_speed`（内部名 `mask_anim_speed`）控制边界动画
 
 Grammar 根据 energy 参数自动生成动画值。time=0（静态 PNG）时所有动画默认为静止，完全向后兼容。详见 [composition.md](composition.md)。
 

@@ -273,18 +273,135 @@ _WORD_VAD: dict[str, tuple[float, float, float]] = {
 }
 
 
+# 情绪名本身也是关键词，neutral 除外 - The emotion names are keywords too, except neutral
+for _name, _anchor in VAD_ANCHORS.items():
+    if _name != "neutral":
+        _WORD_VAD.setdefault(_name, _anchor.as_tuple())
+
+# 日常说法 → 情绪锚点 - Everyday words for the anchors
+for _name, _words in {
+    "joy": "happy happier happiest happiness joyful glad delighted cheerful 高兴 开心 快乐 幸福 欢乐",
+    "excitement": "excited exciting thrilled 兴奋 激动",
+    "euphoria": "euphoric ecstatic 狂喜",
+    "love": "loving adore 热爱 喜爱 喜欢 爱情",
+    "surprise": "surprised surprising amazed 惊讶 意外",
+    "awe": "awesome 敬畏",
+    "hope": "hopeful optimistic optimism 乐观 期待",
+    "gratitude": "grateful thankful thanks 感恩 感激 感谢",
+    "satisfaction": "satisfied proud 满意 自豪",
+    "contentment": "满足",
+    "peace": "peaceful relaxed 宁静 安静 放松 和平",
+    "nostalgia": "nostalgic 怀旧 怀念",
+    "trust": "confident confidence 信任 信心",
+    "sadness": "unhappy sorrow grief 难过 伤心 悲痛",
+    "despair": "hopeless desperate",
+    "anger": "angry mad 生气",
+    "rage": "furious 暴怒",
+    "fear": "afraid scared scary terrified 害怕 恐惧 可怕",
+    "anxiety": "anxious worried worry nervous 担心 不安 紧张",
+    "loneliness": "lonely 孤独 寂寞",
+    "boredom": "bored boring 无聊",
+    "disgust": "disgusted disgusting 厌恶 恶心",
+    "melancholy": "depressed gloomy 忧郁 沮丧 失落 失望",
+}.items():
+    for _word in _words.split():
+        _WORD_VAD.setdefault(_word, VAD_ANCHORS[_name].as_tuple())
+
+# 市场和天气式说法，以及不规则变形 - More market words, and irregular forms
+for _base, _words in {
+    "surge": "飙升", "rally": "反弹", "boom": "繁荣", "上涨": "大涨", "下跌": "大跌",
+    "plunge": "跳水 plummet tumble", "crisis": "crises 危机", "volatile": "volatility 动荡",
+    "gain": "won win", "rise": "rose risen", "high": "higher highest", "stable": "stability",
+    "fall": "fell fallen", "loss": "lose lost losing losses", "low": "lower lowest",
+    "weak": "weaker weakest weakness", "sell": "sold selloff", "recover": "recovery",
+    "chaos": "chaotic", "shock": "shocking",
+}.items():
+    for _word in _words.split():
+        _WORD_VAD.setdefault(_word, _WORD_VAD[_base])
+
+_EN_NEGATIONS = {"no", "not", "never", "without", "cannot"}
+# 否定词后面最多隔几个词仍然有效 - How many words a negation reaches
+_NEGATION_REACH = 3
+# "no doubt"、"no 1"、"not only" 不是否定 - These are not negations
+_EN_NOT_NEGATED = re.compile(r"\b(?:no (?=doubt\b|wonder\b|\d)|not (?=only\b|just\b))")
+# 否定词和情绪词之间可以有程度词，例如 "不是很开心"。"特别"、"分别" 里的 "别" 不算否定。
+# Degree words may stand between a negation and the emotion word. The last
+# character of 特别 (especially) or 分别 (respectively) is not a negation.
+_ZH_NEGATED = re.compile(
+    r"(?:[不没无未]|(?<![特分个级区性差类识辨离永惜送道])别)"
+    r"(?:有|是|再|要|会|能|用|必|需|太|很|那么|这么|怎么|什么|特别|非常|十分|任何|一点){0,3}$"
+)
+_ZH_KEYWORDS = re.compile(
+    "|".join(sorted((w for w in _WORD_VAD if not w.isascii()), key=len, reverse=True))
+)
+
+
+def _lookup_word(word: str) -> tuple[float, float, float] | None:
+    """查英文词，去掉常见词尾再试 - Look a word up, then again without common endings"""
+    stems = [word]
+    for ending, replacements in (
+        ("ies", ("y",)), ("ied", ("y",)),
+        ("s", ("",)), ("es", ("",)),
+        ("ed", ("", "e")), ("ing", ("", "e")),
+    ):
+        if word.endswith(ending) and len(word) - len(ending) >= 2:
+            stem = word[: -len(ending)]
+            stems += [stem + r for r in replacements]
+            if ending in ("ed", "ing"):
+                if stem[-1] == stem[-2]:  # dropped → drop
+                    stems.append(stem[:-1])
+                if stem.endswith("ck"):  # panicked → panic
+                    stems.append(stem[:-1])
+    for stem in stems:
+        if stem in _WORD_VAD:
+            return _WORD_VAD[stem]
+    return None
+
+
+def find_emotion_words(text: str) -> list[tuple[float, float, float]]:
+    """
+    找出文本里的情绪词 - Find the emotion words in a text
+
+    返回每个词的 VAD 偏移。被否定的词取相反方向的一半，例如 "no panic" 偏平静。
+    Returns one VAD offset per word. A negated word counts as half of its
+    opposite, so "no panic" leans calm.
+    """
+    found: list[tuple[float, float, float]] = []
+
+    def add(vad: tuple[float, float, float], negated: bool) -> None:
+        factor = -0.5 if negated else 1.0
+        found.append((vad[0] * factor, vad[1] * factor, vad[2] * factor))
+
+    text = text.lower().replace("\u2019", "'")
+
+    # 英文按分句查词，否定不跨标点 - English goes clause by clause, so a negation
+    # does not reach past punctuation
+    for clause in re.split(r"[.,;:!?\n，。；：！？、]", text):
+        reach = 0
+        clause = _EN_NOT_NEGATED.sub("", clause)
+        for word in re.findall(r"[a-z]+(?:'[a-z]+)?", clause):
+            if word in _EN_NEGATIONS or word.endswith("n't"):
+                reach = _NEGATION_REACH
+                continue
+            vad = _lookup_word(word.removesuffix("'s"))
+            if vad is not None:
+                add(vad, negated=reach > 0)
+            reach -= 1
+
+    # 中文没有空格，直接匹配子串 - Chinese has no spaces, so match substrings
+    for match in _ZH_KEYWORDS.finditer(text):
+        before = text[max(0, match.start() - 12) : match.start()]
+        add(_WORD_VAD[match.group()], negated=bool(_ZH_NEGATED.search(before)))
+
+    return found
+
+
 def text_to_emotion(text: str, base: EmotionVector | None = None) -> EmotionVector:
     """
     从文本推断 VAD 情感向量
 
-    通过关键词匹配和加权平均计算文本的情感向量。
-    支持中英文混合文本。
-
-    算法:
-        1. 分词 (空格 + 中文字符边界)
-        2. 匹配关键词表，累加 VAD 偏移
-        3. 归一化，使每个维度在 [-1, 1] 范围
-        4. 与 base 向量混合 (如果提供)
+    把文本里所有情绪词 (见 find_emotion_words) 的 VAD 加权平均，支持中英文混合。
+    一个词也没认出来时返回 (0, 0, 0)。
 
     参数:
         text: 输入文本
@@ -296,40 +413,13 @@ def text_to_emotion(text: str, base: EmotionVector | None = None) -> EmotionVect
     if base is None:
         base = EmotionVector(0.0, 0.0, 0.0)
 
-    text_lower = text.lower()
-
-    # 简单分词: 英文用空格，同时做中文子串匹配
-    words = re.findall(r'[a-z]+', text_lower)
-
-    total_v, total_a, total_d = 0.0, 0.0, 0.0
-    weight_sum = 0.0
-
-    # 英文词匹配
-    for word in words:
-        if word in _WORD_VAD:
-            vad = _WORD_VAD[word]
-            total_v += vad[0]
-            total_a += vad[1]
-            total_d += vad[2]
-            weight_sum += 1.0
-
-    # 中文子串匹配
-    for keyword, vad in _WORD_VAD.items():
-        if len(keyword) > 1 and keyword in text_lower:
-            # 避免单个英文字母的重复匹配
-            if not keyword.isascii():
-                total_v += vad[0]
-                total_a += vad[1]
-                total_d += vad[2]
-                weight_sum += 1.0
-
-    if weight_sum > 0:
+    words = find_emotion_words(text)
+    if words:
         # 使用 tanh 压缩，避免极端值，同时保留方向
-        scale = 1.0 / math.sqrt(weight_sum)  # 词越多，每个词的影响越小
-        v = math.tanh(total_v * scale)
-        a = math.tanh(total_a * scale)
-        d = math.tanh(total_d * scale)
-        detected = EmotionVector(v, a, d)
+        scale = 1.0 / math.sqrt(len(words))  # 词越多，每个词的影响越小
+        detected = EmotionVector(
+            *(math.tanh(sum(axis) * scale) for axis in zip(*words))
+        )
     else:
         detected = EmotionVector(0.0, 0.0, 0.0)
 
@@ -352,7 +442,7 @@ def emotion_from_name(name: str) -> EmotionVector:
     返回:
         EmotionVector (如果名称未知，返回 neutral)
     """
-    return VAD_ANCHORS.get(name.lower(), VAD_ANCHORS["neutral"])
+    return VAD_ANCHORS.get(name.strip().lower(), VAD_ANCHORS["neutral"])
 
 
 def blend_emotions(

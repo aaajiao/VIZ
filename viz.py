@@ -8,16 +8,16 @@ AI 是大脑，VIZ 是画笔。
 Usage:
 
     # Pure visual generation
-    python3 viz.py generate --emotion euphoria --seed 42
+    python3 viz.py generate --emotion euphoria --seed 42 --output-dir ./media
 
     # With content data via stdin JSON
-    echo '{"headline":"DOW +600","emotion":"euphoria"}' | python3 viz.py generate
+    echo '{"headline":"DOW +600","emotion":"euphoria"}' | python3 viz.py generate --output-dir ./media
 
     # With CLI args
-    python3 viz.py generate --emotion panic --title "CRASH"
+    python3 viz.py generate --emotion panic --title "CRASH" --output-dir ./media
 
     # Image to ASCII conversion
-    python3 viz.py convert image.png --charset blocks
+    python3 viz.py convert image.png --charset blocks --output-dir ./media
 
     # Replay an earlier image from the JSON saved next to it
     python3 viz.py generate --input ./media/viz_20260203_120000_s42.json --output-dir ./replay
@@ -46,7 +46,6 @@ from viz_version import __version__
 _script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _script_dir)
 
-from datetime import datetime
 
 
 _VALID_LAYOUTS = {"random_scatter", "grid_jitter", "spiral", "force_directed", "preset"}
@@ -73,6 +72,43 @@ _NAME_OVERRIDES = (
     "variant",
     "color_scheme",
 )
+
+
+# 输入 JSON 的字段 - Fields of the input JSON
+_INPUT_SCHEMA = {
+    "headline": "string - main title text",
+    "metrics": "list[string] - data metrics to display",
+    "body": "string - text for emotion inference, read together with headline",
+    "emotion": "string - emotion name from emotions list; an unknown name is an error",
+    "vad": "string 'V,A,D' or [V,A,D] - direct VAD vector, wins over emotion",
+    "timestamp": "string|null - timestamp drawn with headline/metrics/body (default: now, null hides it)",
+    "style": "string - visual style preset (geometric|organic|retro|psychedelic|minimal|brutal|ethereal|glitch)",
+    "effect": "string - background effect name",
+    "seed": "int - reproducibility seed",
+    "params": "dict - effect parameters, names and defaults in effect_params",
+    "layout": "string - layout algorithm name",
+    "decoration": "string - decoration style",
+    "gradient": "string - ASCII gradient name",
+    "color_scheme": "string - color scheme name; default means the per-seed palette",
+    "overlay": "dict {effect, blend, mix} or effect name - overlay effect config",
+    "vocabulary": "dict - override visual vocabulary {particles, kaomoji_moods, decoration_chars, ambient_words}",
+    "video": "bool - output GIF instead of PNG",
+    "mp4": "bool - also output MP4 (needs FFmpeg), implies video",
+    "duration": "float - GIF duration in seconds (default 3.0)",
+    "fps": "int - frames per second (default 15)",
+    "variants": "int - number of variants to generate",
+    "title": "string - title overlay text",
+    "transforms": "list[str|dict] - domain transform chain, e.g. ['kaleidoscope:segments=6']; [] means none",
+    "postfx": "list[str|dict] - post-FX chain, e.g. ['vignette:strength=0.5']; [] means none",
+    "blend_mode": "string (ADD|SCREEN|OVERLAY|MULTIPLY) - blend mode for overlay",
+    "overlay_mix": "float 0.0-1.0 - overlay mix ratio",
+    "composition": "string (blend|masked_split|radial_masked|noise_masked|sdf_masked)",
+    "mask": "string|dict - mask type+params, e.g. 'radial:center_x=0.5,radius=0.3'",
+    "variant": "string - force effect variant name, from variants of the effect",
+    "palette": "list[[r,g,b], ...] - custom color palette (2+ RGB triplets, 0-255), overrides color_scheme",
+    "width": "int - output width in pixels (120-3840, default 1080)",
+    "height": "int - output height in pixels (120-3840, default 1080)",
+}
 
 
 # stdin 是打开但没有数据的管道时，最多等这么久 - Longest wait on an open but silent pipe
@@ -254,7 +290,9 @@ def _parse_compound_arg(arg_str):
         raise ValueError(f"Missing type name in '{arg_str}'")
     result = {"type": name}
     for pair in rest.split(","):
-        if "=" in pair:
+        if pair.strip() and "=" not in pair:
+            raise ValueError(f"expected key=value, got '{pair.strip()}' in '{arg_str}'")
+        if pair.strip():
             k, v = pair.split("=", 1)
             if v.lower() in ("true", "false"):
                 result[k.strip()] = v.lower() == "true"
@@ -320,7 +358,7 @@ def _validate_overrides(overrides):
     names = {k: overrides[k] for k in _NAME_OVERRIDES if k in overrides}
     if isinstance(overrides.get("overlay"), dict):
         for k in ("effect", "blend"):
-            if overrides["overlay"].get(k):
+            if _is_given(overrides["overlay"].get(k)):
                 names[f"overlay.{k}"] = overrides["overlay"][k]
     for name, value in names.items():
         if not isinstance(value, str):
@@ -413,8 +451,19 @@ def _validate_overrides(overrides):
                     f"Unknown postfx '{p_type}', valid: {sorted(POSTFX_REGISTRY.keys())}"
                 )
                 continue
+            accepted = [
+                name
+                for name in inspect.signature(POSTFX_REGISTRY[p_type]).parameters
+                if name not in ("buffer", "_time", "_kw")
+            ]
             for key, val in p.items() if isinstance(p, dict) else ():
-                if key != "type" and not _is_number(val):
+                if key == "type":
+                    continue
+                if key not in accepted:
+                    errors.append(
+                        f"Unknown parameter '{key}' for postfx '{p_type}', valid: {accepted}"
+                    )
+                elif not _is_number(val):
                     errors.append(f"postfx {p_type}.{key} must be a number, got {val!r}")
 
     if "composition_mode" in overrides:
@@ -423,45 +472,328 @@ def _validate_overrides(overrides):
                 f"Unknown composition mode '{overrides['composition_mode']}', valid: {sorted(_VALID_COMPOSITION_MODES)}"
             )
 
-    if "mask_type" in overrides:
-        from procedural.masks import MASK_PARAMS, MASK_REGISTRY
+    if "mask_type" in overrides or "mask_params" in overrides:
+        from procedural.flexible.grammar import COMPOSITION_MASKS
+        from procedural.masks import MASK_PARAMS, MASK_REGISTRY, MASK_SHAPES
 
-        if overrides["mask_type"] not in MASK_REGISTRY:
-            errors.append(
-                f"Unknown mask '{overrides['mask_type']}', valid: {sorted(MASK_REGISTRY.keys())}"
-            )
+        mask_type = overrides.get("mask_type")
+        composition = overrides.get("composition_mode")
+        if mask_type is not None and mask_type not in MASK_REGISTRY:
+            errors.append(f"Unknown mask '{mask_type}', valid: {sorted(MASK_REGISTRY.keys())}")
         else:
-            mask_type = overrides["mask_type"]
-            accepted = MASK_PARAMS[mask_type]
+            if mask_type:
+                owner = f"mask '{mask_type}'"
+                accepted = MASK_PARAMS[mask_type]
+            elif composition in COMPOSITION_MASKS:
+                # 遮罩由种子选，只收每个候选都认识的参数
+                # The seed picks the mask, so take only params that every candidate reads
+                owner = f"composition '{composition}'"
+                first, *others = (MASK_PARAMS[m] for m in COMPOSITION_MASKS[composition])
+                accepted = [name for name in first if all(name in o for o in others)]
+            else:
+                owner = "any mask"
+                accepted = list(dict.fromkeys(name for t in MASK_PARAMS.values() for name in t))
             for key, val in overrides.get("mask_params", {}).items():
                 name = key.removeprefix("mask_")
                 if name not in accepted:
                     errors.append(
-                        f"Unknown parameter '{name}' for mask '{mask_type}', valid: {list(accepted)}"
+                        f"Unknown parameter '{name}' for {owner}, valid: {list(accepted)}"
                     )
                 elif name == "sdf_shape":
-                    if not isinstance(val, str):
-                        errors.append(f"mask {mask_type}.{name} must be a string, got {val!r}")
+                    if val not in MASK_SHAPES:
+                        errors.append(
+                            f"mask_{name} must be one of {list(MASK_SHAPES)}, got {val!r}"
+                        )
                 elif not _is_number(val):
-                    errors.append(f"mask {mask_type}.{name} must be a number, got {val!r}")
+                    errors.append(f"mask_{name} must be a number, got {val!r}")
 
-    if "style" in overrides:
-        from procedural.style_presets import VALID_STYLES
+    if "params" in overrides:
+        from procedural.effects.params import EFFECT_PARAMS, PARAM_CHOICES
 
-        if overrides["style"] not in VALID_STYLES:
-            errors.append(
-                f"Unknown style '{overrides['style']}', valid: {VALID_STYLES}"
-            )
+        defaults = {k: v for table in EFFECT_PARAMS.values() for k, v in table.items()}
+        for key, val in overrides["params"].items():
+            if key not in defaults:
+                continue  # 调用方会给出警告 - the caller warns about these
+            if key in PARAM_CHOICES:
+                if val not in PARAM_CHOICES[key]:
+                    errors.append(
+                        f"params.{key} must be one of {list(PARAM_CHOICES[key])}, got {val!r}"
+                    )
+            elif isinstance(defaults[key], bool):
+                if not isinstance(val, bool):
+                    errors.append(f"params.{key} must be true or false, got {val!r}")
+            elif not _is_number(val):
+                errors.append(f"params.{key} must be a number, got {val!r}")
 
     if overrides.get("color_scheme"):
         from procedural.palette import COLOR_SCHEMES
 
-        if overrides["color_scheme"] not in COLOR_SCHEMES:
+        valid_schemes = sorted([*COLOR_SCHEMES, "default"])
+        if overrides["color_scheme"] not in valid_schemes:
             errors.append(
-                f"Unknown color_scheme '{overrides['color_scheme']}', valid: {sorted(COLOR_SCHEMES.keys())}"
+                f"Unknown color_scheme '{overrides['color_scheme']}', valid: {valid_schemes}"
             )
 
+    if "variant" in overrides:
+        from procedural.effects.params import matching_effects
+        from procedural.effects.variants import VARIANT_REGISTRY
+
+        variant = overrides["variant"]
+        effect = overrides.get("effect")
+        if effect in VARIANT_REGISTRY:
+            valid_variants = [v["name"] for v in VARIANT_REGISTRY[effect]]
+            if variant not in valid_variants:
+                errors.append(
+                    f"Unknown variant '{variant}' for effect '{effect}', valid: {valid_variants}"
+                )
+        elif not effect and not matching_effects(variant):
+            valid_variants = sorted({v["name"] for vs in VARIANT_REGISTRY.values() for v in vs})
+            errors.append(f"Unknown variant '{variant}', valid: {valid_variants}")
+
     return errors
+
+
+# 名字相同、直接覆盖 JSON 的 CLI 参数 - CLI args that replace the JSON field of the same name
+_SAME_NAME_ARGS = (
+    "emotion", "title", "headline", "metrics", "vad", "effect", "seed", "layout",
+    "decoration", "gradient", "duration", "fps", "variants", "composition", "variant",
+    "style", "color_scheme", "width", "height",
+)
+
+
+def _merge_cli_args(args, stdin_data, warnings):
+    """
+    把 CLI 参数合并到输入 JSON 上 - Merge CLI args over the input JSON
+
+    写在命令行上的参数总是赢，包括和默认值相同的值。
+    Whatever is on the command line wins, even when it equals the default.
+    """
+    data = dict(stdin_data)
+    for name in _SAME_NAME_ARGS:
+        if getattr(args, name) is not None:
+            data[name] = getattr(args, name)
+    if args.text is not None:
+        data["body"] = args.text
+    if args.video or args.mp4:
+        data["video"] = True
+    if args.mp4:
+        data["mp4"] = True
+
+    for option, field, parse in (
+        ("transforms", "transforms", lambda items: [_parse_compound_arg(t) for t in items]),
+        ("postfx", "postfx", lambda items: [_parse_compound_arg(t) for t in items]),
+        ("mask", "mask", _parse_compound_arg),
+    ):
+        value = getattr(args, option)
+        if value is not None:
+            try:
+                data[field] = parse(value)
+            except ValueError as e:
+                _error_exit(f"Invalid --{option} value: {e}")
+
+    # 叠加层可以写成对象、效果名，或顶层的 blend_mode/overlay_mix；CLI 参数优先
+    # The overlay may be an object, an effect name, or top-level blend_mode and
+    # overlay_mix. CLI args win.
+    overlay = data.get("overlay")
+    if isinstance(overlay, str):
+        overlay = {"effect": overlay}
+    if overlay is None or isinstance(overlay, dict):
+        overlay = dict(overlay or {})
+        for field, key in (("blend_mode", "blend"), ("overlay_mix", "mix")):
+            value = data.pop(field, None)
+            if value is not None and overlay.setdefault(key, value) != value:
+                warnings.append(f"{field} ignored: overlay.{key} is given and wins")
+        for option, key in (("overlay_effect", "effect"), ("blend_mode", "blend"), ("overlay_mix", "mix")):
+            if getattr(args, option) is not None:
+                overlay[key] = getattr(args, option)
+        if overlay:
+            data["overlay"] = overlay
+
+    if args.palette:
+        palette = []
+        for item in args.palette:
+            try:
+                rgb = [int(x) for x in item.split(",")]
+            except ValueError:
+                rgb = []
+            if len(rgb) != 3:
+                _error_exit(
+                    f"Invalid palette value '{item}': expected 3 integers like '255,0,0'"
+                )
+            palette.append(rgb)
+        if len(palette) < 2:
+            _error_exit("Palette requires at least 2 RGB triplets (e.g. --palette 255,0,0 0,255,0)")
+        data["palette"] = palette
+    return data
+
+
+def _parse_vad(vad):
+    """解析 VAD 向量 - Parse 'V,A,D' or [V, A, D] into an EmotionVector"""
+    from procedural.flexible import EmotionVector
+
+    if isinstance(vad, str):
+        vad = vad.split(",")
+    if not isinstance(vad, (list, tuple)):
+        raise ValueError(f"vad must be string 'V,A,D' or list [V,A,D], got {type(vad).__name__}")
+    parts = [float(x) for x in vad]
+    if len(parts) != 3:
+        raise ValueError(f"vad requires exactly 3 values (V,A,D), got {len(parts)}")
+    for i, v in enumerate(parts):
+        if not (-1.0 <= v <= 1.0):
+            raise ValueError(f"vad[{i}] = {v} out of range [-1, 1]")
+    return EmotionVector(*parts)
+
+
+def _resolve_emotion(content, warnings):
+    """
+    决定情绪 - Decide the emotion: vad, then emotion, then headline + body
+
+    Returns:
+        (emotion_name, EmotionVector): 没有按名字指定时 emotion_name 为 None
+    """
+    from procedural.flexible import EmotionVector, VAD_ANCHORS
+    from procedural.flexible.emotion import find_emotion_words, text_to_emotion
+
+    name = (content["emotion"] or "").strip().lower() or None
+    if _is_given(content["vad"]):
+        if name:
+            warnings.append(f"emotion '{name}' ignored: vad is given and wins")
+        try:
+            return None, _parse_vad(content["vad"])
+        except (TypeError, ValueError) as e:
+            _error_exit(f"Invalid --vad: {e}")
+    if name:
+        if name not in VAD_ANCHORS:
+            _error_exit(f"Unknown emotion '{name}', valid: {sorted(VAD_ANCHORS)}")
+        return name, VAD_ANCHORS[name]
+
+    text = "\n".join(t for t in (content["headline"], content["body"]) if t)
+    if not text:
+        return None, EmotionVector(0.0, 0.0, 0.0)
+    if not find_emotion_words(text):
+        warnings.append(
+            "no emotion words found in headline/body, rendered as neutral; "
+            "pass emotion or vad to set the mood"
+        )
+    return None, text_to_emotion(text)
+
+
+def _is_given(value):
+    """
+    字段有没有给值 - Whether a field has a value
+
+    只有 null 和空字符串算没给。0、[] 这些类型不对的值要走到类型检查那一步。
+    Only null and "" count as not given, so that 0 or [] reach the type checks.
+    """
+    return value is not None and value != ""
+
+
+def _build_overrides(content, warnings):
+    """把内容字段转成管线的覆盖参数并校验 - Turn content fields into validated overrides"""
+    from procedural.effects.params import EFFECT_PARAMS, matching_effects
+    from procedural.flexible.decorations import CHAR_DECORATIONS
+    from procedural.flexible.grammar import COMPOSITION_MASKS
+
+    overrides = {
+        name: content[name]
+        for name in (
+            "effect", "layout", "decoration", "gradient", "overlay", "variant",
+            "color_scheme", "palette",
+        )
+        if _is_given(content.get(name))
+    }
+    if _is_given(content.get("composition")):
+        overrides["composition_mode"] = content["composition"]
+
+    # 遮罩读取带 mask_ 前缀的参数，这里允许省略前缀
+    # Masks read params with a mask_ prefix, which may be left out here
+    params = content["params"]
+    mask_params = {k: v for k, v in params.items() if k.startswith("mask_")}
+    params = {k: v for k, v in params.items() if k not in mask_params}
+    try:
+        # 空列表表示不要，和不传不一样 - An empty list means none, unlike a missing field
+        if content.get("transforms") is not None:
+            overrides["domain_transforms"] = _normalize_chain(
+                content["transforms"], "transforms"
+            )
+        if content.get("postfx") is not None:
+            overrides["postfx_chain"] = _normalize_chain(content["postfx"], "postfx")
+        mask = content.get("mask")
+        if isinstance(mask, str):
+            mask = _parse_compound_arg(mask) if mask.strip() else None
+        if mask is not None and not isinstance(mask, dict):
+            raise ValueError(f"mask must be a string or an object, got {type(mask).__name__}")
+    except ValueError as e:
+        _error_exit(f"Invalid override values: {e}")
+    if mask:
+        overrides["mask_type"] = mask.get("type", "radial")
+        mask_params.update(
+            (k if k.startswith("mask_") else f"mask_{k}", v)
+            for k, v in mask.items()
+            if k != "type"
+        )
+    if mask_params:
+        overrides["mask_params"] = mask_params
+    if params:
+        overrides["params"] = params
+
+    errors = _validate_overrides(overrides)
+    if errors:
+        _error_exit("Invalid override values", errors=errors)
+
+    # === 会被忽略的写法 - Input that would be ignored ===
+    composition = overrides.get("composition_mode")
+    overlay = overrides.get("overlay") or {}
+    unknown = sorted(overlay.keys() - {"effect", "blend", "mix"})
+    if unknown:
+        warnings.append(f"overlay {unknown} ignored, valid: ['blend', 'effect', 'mix']")
+    if mask and composition == "blend":
+        warnings.append("mask ignored: composition 'blend' does not use one")
+    if mask_params and not mask and composition in (None, "blend"):
+        del overrides["mask_params"]
+        warnings.append(
+            f"{sorted(mask_params)} only apply to an image with a mask; set mask or composition"
+        )
+    masks = COMPOSITION_MASKS.get(composition)
+    if mask and masks and overrides["mask_type"] not in masks:
+        warnings.append(
+            f"composition '{composition}' ignored: mask '{overrides['mask_type']}' is given and wins"
+        )
+    color_scheme = overrides.get("color_scheme")
+    palette = overrides.get("palette")
+    if palette and color_scheme:
+        warnings.append("color_scheme ignored: palette is given and wins")
+    if "color_mode" in params and (palette or color_scheme not in (None, "default")):
+        warnings.append("params ['color_mode'] ignored: palette or color_scheme sets the colors")
+    if (
+        content["vocabulary"].get("decoration_chars")
+        and overrides.get("decoration", CHAR_DECORATIONS[0]) not in CHAR_DECORATIONS
+    ):
+        warnings.append(
+            f"vocabulary.decoration_chars ignored: decoration '{overrides['decoration']}' "
+            f"does not draw them, use one of {list(CHAR_DECORATIONS)}"
+        )
+    if (mask or composition) and composition != "blend":
+        ignored = sorted({"blend", "mix"} & overlay.keys())
+        if ignored:
+            warnings.append(f"overlay {ignored} ignored: a masked composition does not use them")
+
+    effect = overrides.get("effect")
+    readers = [effect] if effect else sorted(EFFECT_PARAMS)
+    known = {name for reader in readers for name in EFFECT_PARAMS[reader]}
+    unknown = sorted(set(params) - known)
+    if unknown:
+        warnings.append(
+            f"params {unknown} ignored: "
+            + (f"{effect} reads {sorted(known)}" if effect else "no effect reads them")
+        )
+    variant = overrides.get("variant")
+    if not effect and params and not matching_effects(variant, params):
+        if variant:
+            warnings.append(f"no effect with variant '{variant}' reads all of {sorted(params)}")
+        else:
+            warnings.append("no single effect reads all of the given params; set effect")
+    return overrides
 
 
 def cmd_generate(args):
@@ -471,169 +803,42 @@ def cmd_generate(args):
     Accepts content via stdin JSON and/or CLI args.
     Outputs result JSON to stdout.
     """
-    from procedural.flexible import (
-        FlexiblePipeline,
-        EmotionVector,
-        text_to_emotion,
-        VAD_ANCHORS,
-    )
+    import random
+
+    from procedural.flexible import FlexiblePipeline
+    from procedural.flexible.grammar import MAX_DRAWN_METRICS
     from lib.content import make_content, content_has_data
 
     # === 1. Parse input ===
     content_warnings: list[str] = []
     stdin_data = _load_input(args.input, content_warnings)
-
-    # Merge CLI args over stdin data
-    content_data = dict(stdin_data)
-
-    if args.emotion:
-        content_data["emotion"] = args.emotion
-    if args.title:
-        content_data["title"] = args.title
-    if args.text:
-        content_data["body"] = args.text
-    if args.headline:
-        content_data["headline"] = args.headline
-    if args.metrics:
-        content_data["metrics"] = args.metrics
-    if args.vad:
-        content_data["vad"] = args.vad
-    if args.effect:
-        content_data["effect"] = args.effect
-    if args.seed is not None:
-        content_data["seed"] = args.seed
-    if args.layout:
-        content_data["layout"] = args.layout
-    if args.decoration:
-        content_data["decoration"] = args.decoration
-    if args.gradient:
-        content_data["gradient"] = args.gradient
-    if args.video:
-        content_data["video"] = True
-    if args.duration != 3.0:
-        content_data["duration"] = args.duration
-    if args.fps != 15:
-        content_data["fps"] = args.fps
-    if args.variants != 1:
-        content_data["variants"] = args.variants
-    if args.mp4:
-        content_data["mp4"] = True
-        content_data["video"] = True  # MP4 implies video mode
-    if args.transforms:
-        try:
-            content_data["transforms"] = [_parse_compound_arg(t) for t in args.transforms]
-        except ValueError as e:
-            _error_exit(f"Invalid --transforms value: {e}")
-    if args.postfx:
-        try:
-            content_data["postfx"] = [_parse_compound_arg(p) for p in args.postfx]
-        except ValueError as e:
-            _error_exit(f"Invalid --postfx value: {e}")
-    if args.overlay_effect:
-        overlay = content_data.get("overlay", {})
-        if not isinstance(overlay, dict):
-            overlay = {}
-        overlay["effect"] = args.overlay_effect
-        if args.blend_mode:
-            overlay["blend"] = args.blend_mode
-        if args.overlay_mix is not None:
-            overlay["mix"] = args.overlay_mix
-        content_data["overlay"] = overlay
-    elif args.blend_mode or args.overlay_mix is not None:
-        overlay = content_data.get("overlay", {})
-        if not isinstance(overlay, dict):
-            overlay = {}
-        if args.blend_mode:
-            overlay["blend"] = args.blend_mode
-        if args.overlay_mix is not None:
-            overlay["mix"] = args.overlay_mix
-        if overlay:
-            content_data["overlay"] = overlay
-    if args.composition:
-        content_data["composition"] = args.composition
-    if args.mask:
-        try:
-            content_data["mask"] = _parse_compound_arg(args.mask)
-        except ValueError as e:
-            _error_exit(f"Invalid --mask value: {e}")
-    if args.variant:
-        content_data["variant"] = args.variant
-    if args.style:
-        content_data["style"] = args.style
-    if args.color_scheme:
-        content_data["color_scheme"] = args.color_scheme
-    if args.palette:
-        parsed_palette = []
-        for p in args.palette:
-            parts = p.split(",")
-            if len(parts) != 3:
-                _error_exit(f"Invalid palette value '{p}': expected 3 comma-separated integers like '255,0,0'")
-            try:
-                parsed_palette.append([int(x) for x in parts])
-            except ValueError:
-                _error_exit(f"Invalid palette value '{p}': expected 3 integers like '255,0,0'")
-        if len(parsed_palette) < 2:
-            _error_exit("Palette requires at least 2 RGB triplets (e.g. --palette 255,0,0 0,255,0)")
-        content_data["palette"] = parsed_palette
-    if args.width:
-        content_data["width"] = args.width
-    if args.height:
-        content_data["height"] = args.height
-
+    unknown = sorted(set(stdin_data) - set(_INPUT_SCHEMA) - {"viz_version"})
+    if unknown:
+        content_warnings.append(f"unknown input fields ignored: {unknown}")
+    content_data = _merge_cli_args(args, stdin_data, content_warnings)
     content = make_content(content_data)
     content_warnings.extend(content.pop("_warnings", []))
+    if len(content["metrics"]) > MAX_DRAWN_METRICS:
+        content_warnings.append(
+            f"only the first {MAX_DRAWN_METRICS} of {len(content['metrics'])} metrics are drawn"
+        )
 
-    # === 2. Resolve emotion ===
-    emotion_vector = None
-    emotion_name = str(content["emotion"]) if content.get("emotion") else None
+    # === 2. Resolve emotion and overrides ===
+    emotion_name, emotion_vector = _resolve_emotion(content, content_warnings)
+    overrides = _build_overrides(content, content_warnings)
 
-    if content.get("vad"):
-        # Direct VAD vector
-        vad = content["vad"]
-        try:
-            if isinstance(vad, str):
-                parts = [float(x) for x in vad.split(",")]
-            elif isinstance(vad, (list, tuple)):
-                parts = [float(x) for x in vad]
-            else:
-                raise ValueError(
-                    f"vad must be string 'V,A,D' or list [V,A,D], got {type(vad).__name__}"
-                )
-
-            if len(parts) != 3:
-                raise ValueError(
-                    f"vad requires exactly 3 values (V,A,D), got {len(parts)}"
-                )
-
-            for i, v in enumerate(parts):
-                if not (-1.0 <= v <= 1.0):
-                    raise ValueError(f"vad[{i}] = {v} out of range [-1, 1]")
-
-            emotion_vector = EmotionVector(*parts)
-        except (TypeError, ValueError) as e:
-            _error_exit(f"Invalid --vad: {e}")
-    elif emotion_name:
-        emotion_name = emotion_name  # Will be passed to pipeline
-    elif content.get("body"):
-        # Infer from body text (fallback only)
-        pass  # Pipeline handles text_to_emotion
-
-    # === 3. Build vocabulary ===
-    vocab = content.get("vocabulary", {})
-
-    # Build content dict for pipeline
+    # === 3. Content to draw ===
+    # 默认时间戳只配文字内容，纯视觉图不加；自己传的总是画
+    # The default timestamp goes with text content only. An explicit one is always drawn.
+    has_text = content_has_data(content)
     pipeline_content = {
-        "headline": content.get("headline"),
-        "metrics": content.get("metrics", []),
-        "timestamp": content.get("timestamp"),
-        "body": content.get("body"),
-        "vocabulary": vocab,
+        name: content[name]
+        for name in ("headline", "metrics", "body", "timestamp", "vocabulary")
     }
-    has_data = content_has_data(pipeline_content)
+    if not has_text and "timestamp" not in content_data:
+        pipeline_content["timestamp"] = None
 
     # === 4. Determine seed ===
-    import random
-
     raw_seed = content.get("seed")
     if raw_seed is not None:
         try:
@@ -662,78 +867,24 @@ def cmd_generate(args):
         output_size=(out_w, out_h),
     )
 
-    # Build overrides for pipeline (CLI/stdin params that override grammar choices)
-    overrides = {}
-    if content.get("effect"):
-        overrides["effect"] = content["effect"]
-    if content.get("layout"):
-        overrides["layout"] = content["layout"]
-    if content.get("decoration"):
-        overrides["decoration"] = content["decoration"]
-    if content.get("gradient"):
-        overrides["gradient"] = content["gradient"]
-    if content.get("overlay"):
-        overrides["overlay"] = content["overlay"]
-    if content.get("params"):
-        overrides["params"] = content["params"]
-    try:
-        if content.get("transforms"):
-            overrides["domain_transforms"] = _normalize_chain(
-                content["transforms"], "transforms"
-            )
-        if content.get("postfx"):
-            overrides["postfx_chain"] = _normalize_chain(content["postfx"], "postfx")
-        if isinstance(content.get("mask"), str):
-            content["mask"] = _parse_compound_arg(content["mask"])
-    except ValueError as e:
-        _error_exit(f"Invalid override values: {e}")
-    if content.get("composition"):
-        overrides["composition_mode"] = content["composition"]
-    if content.get("mask"):
-        mask_data = content["mask"]
-        if isinstance(mask_data, dict):
-            overrides["mask_type"] = mask_data.get("type", "radial")
-            # 遮罩读取带 mask_ 前缀的参数，这里允许省略前缀
-            # Masks read params with a mask_ prefix, which may be left out here
-            mask_params = {
-                k if k.startswith("mask_") else f"mask_{k}": v
-                for k, v in mask_data.items()
-                if k != "type"
-            }
-            if mask_params:
-                overrides["mask_params"] = mask_params
-        else:
-            overrides["mask_type"] = str(mask_data)
-    if content.get("variant"):
-        overrides["variant"] = content["variant"]
-    if content.get("color_scheme"):
-        overrides["color_scheme"] = content["color_scheme"]
-    if content.get("palette"):
-        overrides["palette"] = content["palette"]
-
-    # Validate overrides against known values
-    errors = _validate_overrides(overrides)
-    if errors:
-        _error_exit("Invalid override values", errors=errors)
-
     from procedural.style_presets import resolve_style, VALID_STYLES
 
     style_name = content.get("style")
-    if style_name and style_name not in VALID_STYLES:
-        content_warnings.append(
-            f"Unknown style '{style_name}', valid: {VALID_STYLES}. Ignored."
-        )
-        style_name = None
+    if _is_given(style_name) and style_name not in VALID_STYLES:
+        _error_exit(f"Unknown style '{style_name}', valid: {VALID_STYLES}")
 
     results: list[dict[str, Any]] = []
 
     variant_count = cast(int, content.get("variants") or 1)
-    is_video = bool(content.get("video"))
     want_mp4 = bool(content.get("mp4"))
+    is_video = bool(content.get("video")) or want_mp4  # MP4 由动画帧生成 - MP4 needs the frames
     duration = cast(float, content.get("duration") or 3.0)
     fps = cast(int, content.get("fps") or 15)
+    if not is_video:
+        unused = [name for name in ("duration", "fps") if content_data.get(name) is not None]
+        if unused:
+            content_warnings.append(f"{', '.join(unused)} ignored: set video to get an animation")
 
-    body_text = str(content["body"]) if content.get("body") else None
     title_text = str(content["title"]) if content.get("title") else None
 
     for variant_idx in range(variant_count):
@@ -760,18 +911,16 @@ def cmd_generate(args):
         # so a killed run does not leave an empty file behind.
         record = {k: v for k, v in content_data.items() if k != "variants"}
         record["seed"] = variant_seed
-        if has_data:
-            record["timestamp"] = content["timestamp"]
+        if pipeline_content["timestamp"]:
+            record["timestamp"] = pipeline_content["timestamp"]
         record["viz_version"] = __version__
         _save_input_json(output_base + ".json", record, content_warnings)
 
         render_args: dict[str, Any] = {
-            "text": body_text,
-            "emotion": emotion_name,
             "emotion_vector": emotion_vector,
             "seed": variant_seed,
             "title": title_text,
-            "content": pipeline_content if has_data else None,
+            "content": pipeline_content,
             "output_path": output_path,
             "overrides": variant_overrides or None,
         }
@@ -809,6 +958,7 @@ def cmd_generate(args):
         "status": "ok",
         "results": results,
         "emotion": emotion_name,
+        "vad": [round(v, 3) for v in emotion_vector.as_tuple()],
         "resolution": [out_w, out_h],
     }
     if content_warnings:
@@ -915,8 +1065,10 @@ def cmd_capabilities(args):
     from procedural.transforms import TRANSFORM_REGISTRY
     from procedural.postfx import POSTFX_REGISTRY
     from procedural.masks import MASK_REGISTRY
+    from procedural.effects.params import EFFECT_PARAMS, PARAM_CHOICES
     from procedural.effects.variants import VARIANT_REGISTRY
     from procedural.palette import ASCII_GRADIENTS, COLOR_SCHEMES
+    from lib.ascii_convert import CHAR_SETS
     from procedural.style_presets import VALID_STYLES
     from lib.kaomoji_data import KAOMOJI_SINGLE
 
@@ -938,8 +1090,10 @@ def cmd_capabilities(args):
         },
         "styles": VALID_STYLES,
         "effects": sorted(EFFECT_REGISTRY.keys()),
+        "effect_params": EFFECT_PARAMS,
+        "effect_param_choices": PARAM_CHOICES,
         "kaomoji_moods": sorted(KAOMOJI_SINGLE.keys()),
-        "color_schemes": sorted(COLOR_SCHEMES.keys()),
+        "color_schemes": sorted([*COLOR_SCHEMES, "default"]),
         "blend_modes": sorted(_VALID_BLEND_MODES),
         "layouts": sorted(_VALID_LAYOUTS),
         "decorations": sorted(_VALID_DECORATIONS),
@@ -952,63 +1106,23 @@ def cmd_capabilities(args):
             effect: [v["name"] for v in variants]
             for effect, variants in sorted(VARIANT_REGISTRY.items())
         },
-        "charsets_convert": [
-            "classic",
-            "simple",
-            "blocks",
-            "bull",
-            "bear",
-            "numbers",
-            "money",
-        ],
-        "input_schema": {
-            "headline": "string - main title text",
-            "metrics": "list[string] - data metrics to display",
-            "body": "string - text for emotion inference (fallback)",
-            "emotion": "string - emotion name from emotions list",
-            "vad": "string 'V,A,D' or [V,A,D] - direct VAD vector",
-            "timestamp": "string|null - timestamp drawn with headline/metrics/body (default: now, null hides it)",
-            "style": "string - visual style preset (geometric|organic|retro|psychedelic|minimal|brutal|ethereal|glitch)",
-            "effect": "string - background effect name",
-            "seed": "int - reproducibility seed",
-            "params": "dict - fine-grained effect parameters",
-            "layout": "string - layout algorithm name",
-            "decoration": "string - decoration style",
-            "gradient": "string - ASCII gradient name",
-            "color_scheme": "string - color scheme name (heat|rainbow|cool|matrix|plasma|ocean|fire|default)",
-            "overlay": "dict {effect, blend, mix} - overlay effect config",
-            "vocabulary": "dict - override visual vocabulary {particles, kaomoji_moods, decoration_chars}",
-            "video": "bool - output GIF instead of PNG",
-            "duration": "float - GIF duration in seconds (default 3.0)",
-            "fps": "int - frames per second (default 15)",
-            "variants": "int - number of variants to generate",
-            "title": "string - title overlay text",
-            "transforms": "list[str] - domain transform chain, e.g. ['kaleidoscope:segments=6']",
-            "postfx": "list[str] - post-FX chain, e.g. ['vignette:strength=0.5']",
-            "blend_mode": "string (ADD|SCREEN|OVERLAY|MULTIPLY) - blend mode for overlay",
-            "overlay_mix": "float 0.0-1.0 - overlay mix ratio",
-            "composition": "string (blend|masked_split|radial_masked|noise_masked|sdf_masked)",
-            "mask": "string - mask type+params, e.g. 'radial:center_x=0.5,radius=0.3'",
-            "variant": "string - force effect variant name",
-            "palette": "list[[r,g,b], ...] - custom color palette (2+ RGB triplets, 0-255), overrides color_scheme",
-            "width": "int - output width in pixels (120-3840, default 1080)",
-            "height": "int - output height in pixels (120-3840, default 1080)",
-            "output_dir": "string - required output directory for generated files",
-        },
+        "charsets_convert": list(CHAR_SETS),
+        "input_schema": _INPUT_SCHEMA,
         "output_schema": {
             "generate": {
                 "status": "string (ok|error)",
                 "results": "list[{path, seed, format, ...}] - always an array, even for single result",
-                "emotion": "string|null - emotion used",
+                "emotion": "string|null - emotion name, null when vad or text set the mood",
+                "vad": "[V, A, D] - the emotion vector used",
                 "resolution": "[width, height] - actual output resolution",
-                "warnings": "list[string]|absent - present when inputs were sanitized",
+                "warnings": "list[string]|absent - inputs that were changed or ignored",
             },
             "convert": {
                 "status": "string (ok|error)",
                 "path": "string - absolute path to output PNG",
                 "size": "[width, height] - output image dimensions",
                 "charset": "string - character set used",
-                "warnings": "list[string]|absent - present when inputs were sanitized",
+                "warnings": "list[string]|absent - inputs that were changed or ignored",
             },
         },
     }
@@ -1062,16 +1176,16 @@ def build_parser():
     gen = subparsers.add_parser("generate", help="生成可视化 Generate visualization")
     gen.add_argument("--emotion", help="情绪名称 (如 joy, fear, euphoria)")
     gen.add_argument("--title", help="标题文字")
-    gen.add_argument("--text", help="文本输入 (用于情绪推断)")
+    gen.add_argument("--text", help="文本输入 (和 headline 一起用于情绪推断)")
     gen.add_argument("--headline", help="主标题")
     gen.add_argument("--metrics", nargs="*", help="指标列表")
     gen.add_argument("--vad", help="VAD 向量 (如 0.8,0.9,0.7)")
     gen.add_argument("--effect", help="背景效果")
     gen.add_argument("--seed", type=int, default=None, help="随机种子")
     gen.add_argument("--video", action="store_true", help="输出 GIF")
-    gen.add_argument("--duration", type=float, default=3.0, help="GIF 时长")
-    gen.add_argument("--fps", type=int, default=15, help="GIF 帧率")
-    gen.add_argument("--variants", type=int, default=1, help="变体数量")
+    gen.add_argument("--duration", type=float, default=None, help="GIF 时长秒数 (默认 3.0)")
+    gen.add_argument("--fps", type=int, default=None, help="GIF 帧率 (默认 15)")
+    gen.add_argument("--variants", type=int, default=None, help="变体数量 (默认 1)")
     gen.add_argument("--layout", help="布局算法")
     gen.add_argument("--decoration", help="装饰风格")
     gen.add_argument("--gradient", help="ASCII 梯度")
@@ -1085,20 +1199,20 @@ def build_parser():
     gen.add_argument("--variant", help="强制效果变体名")
     gen.add_argument("--style", type=str, default=None,
         help="Visual style preset")
-    gen.add_argument("--color-scheme", help="配色方案 (heat|rainbow|cool|matrix|plasma|ocean|fire|default)")
+    gen.add_argument("--color-scheme", help="配色方案 (heat|rainbow|cool|matrix|plasma|ocean|fire，default 为每个种子自己的配色)")
     gen.add_argument("--palette", nargs="*", help="自定义调色盘 (如 255,0,0 0,255,0 0,0,255)")
     gen.add_argument("--width", type=int, help="输出宽度 (120-3840, 默认 1080)")
     gen.add_argument("--height", type=int, help="输出高度 (120-3840, 默认 1080)")
     gen.add_argument("--output-dir", required=True, help="输出目录（必填）")
     gen.add_argument("--input", help="输入 JSON 文件，或 - 表示一直等 stdin (默认自动检测 stdin)")
-    gen.add_argument("--mp4", action="store_true", help="同时输出 MP4 (需要 FFmpeg)")
+    gen.add_argument("--mp4", action="store_true", help="同时输出 MP4，会按动画渲染 (需要 FFmpeg)")
 
     # === convert ===
     conv = subparsers.add_parser("convert", help="图像转 ASCII Convert image to ASCII")
     conv.add_argument("image", help="图像路径")
     conv.add_argument("--charset", help="字符集 (classic, blocks, bull, bear, ...)")
     conv.add_argument("--scale", type=float, help="缩放比例")
-    conv.add_argument("--emotion", help="情绪 (bull, bear, neutral)")
+    conv.add_argument("--emotion", choices=["bull", "bear", "neutral"], help="情绪")
     conv.add_argument("--output-dir", required=True, help="输出目录（必填）")
     conv.add_argument("--input", help="叠加数据 JSON 文件，或 - 表示一直等 stdin (默认自动检测 stdin)")
 

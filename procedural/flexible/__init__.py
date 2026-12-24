@@ -29,6 +29,12 @@ Flexible Output System - 千变万化的输出系统
     img.save('output.png')
 """
 
+# 先加载效果注册表：反过来时 cppn 会在自己只加载到一半时被注册，注册会失败，
+# 17 种效果就少了一种
+# Load the effect registry first. The other way round, cppn is registered while
+# it is only half loaded, the registration fails, and one of the 17 effects is gone.
+import procedural.effects
+
 from .emotion import EmotionVector, VAD_ANCHORS, text_to_emotion
 from .color_space import ContinuousColorSpace
 from .modulator import NoiseModulator

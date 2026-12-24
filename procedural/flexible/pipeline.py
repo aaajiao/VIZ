@@ -50,17 +50,18 @@ from __future__ import annotations
 import os
 import random
 import sys
-from datetime import datetime
 from typing import Any, cast
 
 from PIL import Image
 
 from lib.kaomoji import pick_kaomoji
 from procedural.engine import Engine, frame_count
-from procedural.effects import EFFECT_REGISTRY, get_effect
+from procedural.effects import get_effect
+from procedural.effects.params import matching_effects
 from procedural.compositor import CompositeEffect, MaskedCompositeEffect, BlendMode
 from procedural.transforms import TransformedEffect, TRANSFORM_REGISTRY
 from procedural.masks import MASK_REGISTRY
+from procedural.palette import value_to_color
 from procedural.layouts import (
     random_scatter,
     grid_with_jitter,
@@ -74,13 +75,12 @@ from .emotion import (
     EmotionVector,
     text_to_emotion,
     emotion_from_name,
-    VAD_ANCHORS,
 )
 from .color_space import ContinuousColorSpace
 from .modulator import modulate_visual_params
-from .grammar import VisualGrammar, SceneSpec
+from .grammar import COMPOSITION_MASKS, VisualGrammar, SceneSpec
 from .cppn import CPPNEffect
-from .decorations import build_decoration_sprites
+from .decorations import CHAR_DECORATIONS, build_decoration_sprites
 
 
 class FlexiblePipeline:
@@ -142,112 +142,13 @@ class FlexiblePipeline:
         if seed is None:
             seed = self._rng.randint(0, 999999)
 
-        # === 1. 确定情感向量 ===
-        ev = self._resolve_emotion(text, emotion, emotion_vector)
-
-        # === 2. 转换为连续视觉参数 ===
-        visual_params = ev.to_visual_params()
-
-        # === 3. 噪声调制 (单帧用 t=0 的调制) ===
-        if self.drift_amount > 0:
-            visual_params = modulate_visual_params(
-                visual_params,
-                t=0.0,
-                drift_amount=self.drift_amount,
-                seed=seed,
-            )
-
-        # === 4. 文法生成场景规格 ===
-        grammar = VisualGrammar(seed=seed)
-        spec = grammar.generate(
-            energy=visual_params.get("energy", 0.5),
-            warmth=visual_params.get("warmth", 0.5),
-            structure=visual_params.get("structure", 0.5),
-            intensity=visual_params.get("intensity", 0.5),
-            valence=visual_params.get("valence", 0.0),
-            arousal=visual_params.get("arousal", 0.0),
-            dominance=visual_params.get("dominance", 0.0),
+        engine, frame_args = self._build_scene(
+            text, emotion, emotion_vector, seed, title, content, overrides
         )
+        img = engine.render_frame(time=0.0, frame=0, **frame_args)
 
-        # === 4b. Place content data ===
-        if content:
-            grammar.place_content(spec, content, visual_params)
-
-        # === 4c. Apply user overrides ===
-        if overrides:
-            self._apply_overrides(spec, overrides, seed)
-
-        # === 5. 构建效果 ===
-        effect = self._build_effect(spec, visual_params, seed)
-
-        # === 6. 构建精灵 ===
-        sprites = self._build_sprites(spec, visual_params, seed, title)
-
-        # === 7. 生成调色板 ===
-        palette = self._color_space.generate_palette(
-            warmth=spec.warmth,
-            saturation=spec.saturation,
-            brightness=spec.brightness,
-        )
-
-        # === 8. 渲染 ===
-        engine = Engine(
-            internal_size=self.internal_size,
-            output_size=self.output_size,
-            gradient_name=spec.gradient_name,
-            color_scheme=spec.color_scheme,
-            sharpen=spec.sharpen,
-            contrast=spec.contrast,
-        )
-
-        # 合并效果参数和色温参数
-        # 注意：overlay_params 也合并进来，使复合效果的两个子效果
-        # 都能从 ctx.params 中找到自己的参数
-        render_params = {}
-        for k, v in spec.bg_params.items():
-            render_params[k] = v
-            render_params["bg_" + k] = v
-        if spec.overlay_params:
-            for k, v in spec.overlay_params.items():
-                if k not in render_params:
-                    render_params[k] = v
-                render_params["overlay_" + k] = v
-        render_params["warmth"] = visual_params.get("warmth", 0.5)
-        render_params["saturation"] = visual_params.get("saturation", 0.9)
-        render_params["brightness"] = visual_params.get("brightness", 0.8)
-
-        # Pass postfx chain and mask params to engine
-        if spec.postfx_chain:
-            render_params["_postfx_chain"] = spec.postfx_chain
-        if spec.mask_params:
-            render_params.update(spec.mask_params)
-
-        # Pass bg_fill spec to engine
-        if spec.bg_fill_spec:
-            render_params["_bg_fill_spec"] = spec.bg_fill_spec
-
-        # Pass custom palette to engine
-        if spec.palette:
-            render_params["_palette"] = spec.palette
-
-        # Pass postprocess spec and brightness floor to engine
-        if hasattr(spec, "postprocess_spec") and spec.postprocess_spec:
-            render_params["_postprocess_spec"] = spec.postprocess_spec
-        if hasattr(spec, "brightness_floor"):
-            render_params["_brightness_floor"] = spec.brightness_floor
-
-        img = engine.render_frame(
-            effect=effect,
-            sprites=sprites,
-            time=0.0,
-            frame=0,
-            seed=seed,
-            params=render_params,
-        )
-
-        # === 9. 保存 (如果指定路径) ===
         if output_path:
-            os.makedirs(os.path.dirname(output_path), exist_ok=True)
+            os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
             img.save(output_path, quality=95)
             print(f"已保存: {output_path}", file=sys.stderr)
 
@@ -280,103 +181,31 @@ class FlexiblePipeline:
         if seed is None:
             seed = self._rng.randint(0, 999999)
 
-        ev = self._resolve_emotion(text, emotion, emotion_vector)
-        visual_params = ev.to_visual_params()
-
-        grammar = VisualGrammar(seed=seed)
-        spec = grammar.generate(
-            energy=visual_params.get("energy", 0.5),
-            warmth=visual_params.get("warmth", 0.5),
-            structure=visual_params.get("structure", 0.5),
-            intensity=visual_params.get("intensity", 0.5),
-            valence=visual_params.get("valence", 0.0),
-            arousal=visual_params.get("arousal", 0.0),
-            dominance=visual_params.get("dominance", 0.0),
+        engine, frame_args = self._build_scene(
+            text, emotion, emotion_vector, seed, title, content, overrides
+        )
+        base_params = frame_args.pop("params")
+        overrides = overrides or {}
+        fixed = frozenset(overrides.get("params") or ()) | frozenset(
+            overrides.get("mask_params") or ()
         )
 
-        # Place content data
-        if content:
-            grammar.place_content(spec, content, visual_params)
-
-        # Apply user overrides
-        if overrides:
-            self._apply_overrides(spec, overrides, seed)
-
-        effect = self._build_effect(spec, visual_params, seed)
-        sprites = self._build_sprites(spec, visual_params, seed, title)
-
-        engine = Engine(
-            internal_size=self.internal_size,
-            output_size=self.output_size,
-            gradient_name=spec.gradient_name,
-            color_scheme=spec.color_scheme,
-            sharpen=spec.sharpen,
-            contrast=spec.contrast,
-        )
-
-        render_params = {}
-        for k, v in spec.bg_params.items():
-            render_params[k] = v
-            render_params["bg_" + k] = v
-        if spec.overlay_params:
-            for k, v in spec.overlay_params.items():
-                if k not in render_params:
-                    render_params[k] = v
-                render_params["overlay_" + k] = v
-        render_params["warmth"] = visual_params.get("warmth", 0.5)
-        render_params["saturation"] = visual_params.get("saturation", 0.9)
-        render_params["brightness"] = visual_params.get("brightness", 0.8)
-
-        # Pass postfx chain and mask params to engine
-        if spec.postfx_chain:
-            render_params["_postfx_chain"] = spec.postfx_chain
-        if spec.mask_params:
-            render_params.update(spec.mask_params)
-
-        # Pass bg_fill spec to engine
-        if spec.bg_fill_spec:
-            render_params["_bg_fill_spec"] = spec.bg_fill_spec
-
-        # Pass custom palette to engine
-        if spec.palette:
-            render_params["_palette"] = spec.palette
-
-        # Pass postprocess spec and brightness floor to engine
-        if hasattr(spec, "postprocess_spec") and spec.postprocess_spec:
-            render_params["_postprocess_spec"] = spec.postprocess_spec
-        if hasattr(spec, "brightness_floor"):
-            render_params["_brightness_floor"] = spec.brightness_floor
-
-        # 渲染每帧 (带参数漂移)
-        total_frames = frame_count(duration, fps)
+        # 渲染每帧。参数从第 0 帧开始漂移，所以第 0 帧就是同一种子的 PNG
+        # Parameters drift from frame 0, so frame 0 is the PNG of the same seed
         frames = []
-
-        for i in range(total_frames):
+        for i in range(frame_count(duration, fps)):
             t = i / fps
-
-            # 每帧施加噪声调制
-            if self.drift_amount > 0:
-                frame_params = modulate_visual_params(
-                    render_params,
-                    t=t,
-                    drift_amount=self.drift_amount * 0.5,
-                    seed=seed,
+            frames.append(
+                engine.render_frame(
+                    time=t,
+                    frame=i,
+                    params=self._drift_params(base_params, t, seed, fixed),
+                    **frame_args,
                 )
-            else:
-                frame_params = render_params
-
-            frame_img = engine.render_frame(
-                effect=effect,
-                sprites=sprites,
-                time=t,
-                frame=i,
-                seed=seed,
-                params=frame_params,
             )
-            frames.append(frame_img)
 
         if output_path:
-            os.makedirs(os.path.dirname(output_path), exist_ok=True)
+            os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
             Engine.save_gif(frames, output_path, fps=fps)
 
         self.last_frames = frames
@@ -422,96 +251,255 @@ class FlexiblePipeline:
 
     # === 内部方法 ===
 
+    def _build_scene(
+        self,
+        text: str | None,
+        emotion: str | None,
+        emotion_vector: EmotionVector | None,
+        seed: int,
+        title: str | None,
+        content: dict[str, Any] | None,
+        overrides: dict[str, Any] | None,
+    ) -> tuple[Engine, dict[str, Any]]:
+        """
+        构建场景 - Build the scene that both PNG and GIF render
+
+        返回:
+            (engine, 传给 Engine.render_frame 的 effect/sprites/seed/params)
+        """
+        # === 1. 情感向量 → 连续视觉参数 ===
+        ev = self._resolve_emotion(text, emotion, emotion_vector)
+        visual_params = ev.to_visual_params()
+
+        # === 2. 噪声调制 (按种子偏移情绪参数) ===
+        if self.drift_amount > 0:
+            visual_params = modulate_visual_params(
+                visual_params,
+                t=0.0,
+                drift_amount=self.drift_amount,
+                seed=seed,
+            )
+
+        # === 3. 文法生成场景规格 ===
+        grammar = VisualGrammar(seed=seed)
+        spec = grammar.generate(
+            energy=visual_params.get("energy", 0.5),
+            warmth=visual_params.get("warmth", 0.5),
+            structure=visual_params.get("structure", 0.5),
+            intensity=visual_params.get("intensity", 0.5),
+            valence=visual_params.get("valence", 0.0),
+            arousal=visual_params.get("arousal", 0.0),
+            dominance=visual_params.get("dominance", 0.0),
+        )
+        if content:
+            grammar.place_content(spec, content, visual_params)
+            if (
+                (content.get("vocabulary") or {}).get("decoration_chars")
+                and spec.decoration_style not in CHAR_DECORATIONS
+            ):
+                # 换成会画这些字符的样式 - Switch to a style that draws the given characters
+                spec.decoration_style = random.Random(f"{seed}:decoration").choice(CHAR_DECORATIONS)
+        if overrides:
+            self._apply_overrides(spec, overrides, seed, visual_params)
+
+        # === 4. 构建效果、精灵和引擎 ===
+        effect = self._build_effect(spec, seed)
+        sprites = self._build_sprites(spec, visual_params, seed, title)
+        engine = Engine(
+            internal_size=self.internal_size,
+            output_size=self.output_size,
+            gradient_name=spec.gradient_name,
+            color_scheme=spec.color_scheme,
+            sharpen=spec.sharpen,
+            contrast=spec.contrast,
+        )
+
+        # === 5. 渲染参数 ===
+        shared: dict[str, Any] = {
+            "warmth": visual_params.get("warmth", 0.5),
+            "saturation": visual_params.get("saturation", 0.9),
+            "brightness": visual_params.get("brightness", 0.8),
+        }
+        if spec.palette:
+            shared["_palette"] = spec.palette
+        if spec.palette_forced:
+            shared["_palette_forced"] = True
+
+        params = {**spec.bg_params, **spec.mask_params, **shared}
+        # 叠加效果只看自己的参数 - The overlay effect sees only its own parameters
+        params["_overlay_params"] = {**spec.overlay_params, **shared}
+        params["_postfx_chain"] = spec.postfx_chain
+        params["_bg_fill_spec"] = spec.bg_fill_spec
+        params["_postprocess_spec"] = spec.postprocess_spec
+        params["_brightness_floor"] = spec.brightness_floor
+
+        return engine, {
+            "effect": effect,
+            "sprites": sprites,
+            "seed": seed,
+            "params": params,
+        }
+
+    def _drift_params(
+        self, params: dict[str, Any], t: float, seed: int, fixed: frozenset[str]
+    ) -> dict[str, Any]:
+        """动画里让参数缓慢漂移 - Let parameters drift slowly over an animation"""
+        if self.drift_amount <= 0:
+            return params
+
+        def drift(values: dict[str, Any], keep: frozenset[str]) -> dict[str, Any]:
+            return modulate_visual_params(
+                values,
+                t=t,
+                drift_amount=self.drift_amount * 0.5,
+                seed=seed,
+                origin=0.0,
+                fixed=keep,
+            )
+
+        drifted = drift(params, fixed)
+        drifted["_overlay_params"] = drift(params["_overlay_params"], frozenset())
+        return drifted
+
     def _apply_overrides(
-        self, spec: SceneSpec, overrides: dict[str, Any], seed: int | None = None
+        self,
+        spec: SceneSpec,
+        overrides: dict[str, Any],
+        seed: int | None = None,
+        visual_params: dict[str, Any] | None = None,
     ) -> None:
         """
         用户覆盖应用 - Apply user overrides to SceneSpec
 
-        Supported keys: effect, layout, decoration, gradient, overlay,
-        domain_transforms, postfx_chain, composition_mode, mask_type,
-        mask_params, variant.
+        Supported keys: effect, variant, params, layout, decoration, gradient,
+        color_scheme, palette, overlay, domain_transforms, postfx_chain,
+        composition_mode, mask_type, mask_params.
 
-        seed 是当前这张图的种子 (默认用管线种子) - seed is the image's own seed
+        seed 是当前这张图的种子 (默认用管线种子)，visual_params 是情绪推出的视觉参数
+        seed is the image's own seed; visual_params come from its emotion
         """
         if seed is None:
             seed = self.seed
-        if overrides.get("effect"):
-            spec.bg_effect = overrides["effect"]
+        visual_params = visual_params or {}
+        energy = visual_params.get("energy", 0.5)
+        structure = visual_params.get("structure", 0.5)
+
         if overrides.get("layout"):
             spec.layout_type = overrides["layout"]
         if overrides.get("decoration"):
             spec.decoration_style = overrides["decoration"]
         if overrides.get("gradient"):
             spec.gradient_name = overrides["gradient"]
-        if overrides.get("color_scheme"):
-            spec.color_scheme = overrides["color_scheme"]
-            if spec.bg_fill_spec:
-                spec.bg_fill_spec["color_scheme"] = overrides["color_scheme"]
-        if overrides.get("palette"):
-            spec.palette = overrides["palette"]
-            if spec.bg_fill_spec:
-                spec.bg_fill_spec["palette"] = overrides["palette"]
-        if overrides.get("overlay"):
-            ov = overrides["overlay"]
-            if isinstance(ov, dict):
-                if ov.get("effect"):
-                    spec.overlay_effect = ov["effect"]
-                if ov.get("blend"):
-                    spec.overlay_blend = ov["blend"]
-                if ov.get("mix") is not None:
-                    mix = max(0.0, min(1.0, float(ov["mix"])))
-                    spec.overlay_mix = mix
-        if overrides.get("params"):
-            spec.bg_params.update(overrides["params"])
-
-        # Domain transforms (replace grammar choice)
-        if overrides.get("domain_transforms"):
+        # 空列表表示不要变换/后处理 - An empty list means none at all
+        if overrides.get("domain_transforms") is not None:
             spec.domain_transforms = overrides["domain_transforms"]
-
-        # Post-FX chain (replace grammar choice)
-        if overrides.get("postfx_chain"):
+        if overrides.get("postfx_chain") is not None:
             spec.postfx_chain = overrides["postfx_chain"]
 
-        # Composition mode
-        if overrides.get("composition_mode"):
-            spec.composition_mode = overrides["composition_mode"]
+        self._override_effect(spec, overrides, seed, energy, structure)
+        self._override_colors(spec, overrides)
+        self._override_composition(spec, overrides, seed, energy, structure)
 
-        # Mask type and params
-        if overrides.get("mask_type"):
-            spec.mask_type = overrides["mask_type"]
+    def _override_effect(
+        self,
+        spec: SceneSpec,
+        overrides: dict[str, Any],
+        seed: int,
+        energy: float,
+        structure: float,
+    ) -> None:
+        """覆盖主效果、变体和参数 - Override the main effect, its variant and its params"""
+        # 每类覆盖用自己的随机流，互不影响 - Each kind of override draws from its own stream
+        grammar = VisualGrammar(seed=f"{seed}:effect")
+        effect = overrides.get("effect")
+        variant = overrides.get("variant")
+        params = overrides.get("params") or {}
+
+        if not effect:
+            # 没指定效果时，换到适用这个变体和这些参数的效果
+            # With no explicit effect, move to one the variant and params apply to
+            matching = matching_effects(variant, params)
+            if variant and not matching:
+                matching = matching_effects(variant)
+            if matching and spec.bg_effect not in matching:
+                effect = grammar.rng.choice(matching)
+
+        if variant or (effect and effect != spec.bg_effect):
+            # 原来的参数属于文法选的效果，要重新生成
+            # The old params belong to the effect the grammar picked
+            spec.bg_effect = effect or spec.bg_effect
+            spec.bg_params = grammar._generate_effect_params(
+                spec.bg_effect, energy, structure, variant
+            )
+        spec.bg_params.update(params)
+
+    def _override_colors(self, spec: SceneSpec, overrides: dict[str, Any]) -> None:
+        """覆盖配色 - Override the colors; `palette` wins over `color_scheme`"""
+        palette = overrides.get("palette")
+        scheme = overrides.get("color_scheme")
+        if not palette and scheme and scheme != "default":
+            # 各效果都按调色盘上色，所以把命名方案采样成调色盘
+            # Every effect colors from a palette, so sample the scheme into one
+            palette = [value_to_color(i / 15, scheme) for i in range(16)]
+            spec.color_scheme = scheme
+        if palette:
+            spec.palette = palette
+            spec.palette_forced = True
+            if spec.bg_fill_spec:
+                spec.bg_fill_spec["palette"] = palette
+
+    def _override_composition(
+        self,
+        spec: SceneSpec,
+        overrides: dict[str, Any],
+        seed: int,
+        energy: float,
+        structure: float,
+    ) -> None:
+        """覆盖叠加层、合成模式和遮罩 - Override the overlay, composition mode and mask"""
+        grammar = VisualGrammar(seed=f"{seed}:composition")
+        overlay = overrides.get("overlay") or {}
+        mode = overrides.get("composition_mode")
+        mask_type = overrides.get("mask_type")
+        blends = overlay.get("blend") is not None or overlay.get("mix") is not None
+
+        if mask_type and mode is None:
+            mode = next(m for m, masks in COMPOSITION_MASKS.items() if mask_type in masks)
+        elif blends and mode is None:
+            # 遮罩合成不用混合模式和混合比 - Masked modes use neither blend nor mix
+            mode = "blend"
+
+        if mode is not None and mode != spec.composition_mode:
+            composition = grammar._generate_composition(mode, energy)
+            spec.composition_mode = mode
+            spec.mask_type = composition.get("mask_type")
+            spec.mask_params = composition.get("mask_params", {})
+        if mask_type and mode != "blend":
+            # 指定了遮罩时，没写的参数用文档里的默认值
+            # With an explicit mask, params left out take their documented defaults
+            spec.mask_type = mask_type
+            spec.mask_params = {}
         if overrides.get("mask_params"):
             spec.mask_params.update(overrides["mask_params"])
 
-        # Variant override
-        if overrides.get("variant"):
-            from procedural.effects.variants import VARIANT_REGISTRY
-
-            variant_name = overrides["variant"]
-            variants = VARIANT_REGISTRY.get(spec.bg_effect, [])
-            for v in variants:
-                if v["name"] == variant_name:
-                    rng = random.Random(seed)
-                    for key, val in v["params"].items():
-                        if isinstance(val, tuple) and len(val) == 2:
-                            lo, hi = val
-                            if isinstance(lo, int) and isinstance(hi, int):
-                                spec.bg_params[key] = rng.randint(lo, hi)
-                            else:
-                                spec.bg_params[key] = rng.uniform(float(lo), float(hi))
-                        else:
-                            spec.bg_params[key] = val
-                    break
-
-        # Auto-create overlay when composition mode needs one
-        if spec.composition_mode != "blend" and spec.overlay_effect is None:
-            from procedural.effects import EFFECT_REGISTRY
-
-            overlay_candidates = [e for e in EFFECT_REGISTRY if e != spec.bg_effect]
-            if overlay_candidates:
-                rng2 = random.Random(seed + 999)
-                spec.overlay_effect = rng2.choice(overlay_candidates)
-                spec.overlay_mix = 0.3
+        # === 叠加层 ===
+        effect = overlay.get("effect")
+        # 单独的随机流：换遮罩不影响叠加层的参数
+        # A stream of its own, so changing the mask leaves the overlay's params alone
+        grammar = VisualGrammar(seed=f"{seed}:overlay")
+        if effect is None and spec.overlay_effect is None and (
+            blends or mode is not None or spec.composition_mode != "blend"
+        ):
+            effect = grammar._choose_overlay_effect(spec.bg_effect, energy)
+        if effect and effect != spec.overlay_effect:
+            spec.overlay_effect = effect
+            spec.overlay_params = grammar._generate_effect_params(
+                effect, energy * 0.7, structure
+            )
+        if overlay.get("blend"):
+            spec.overlay_blend = overlay["blend"]
+        if overlay.get("mix") is not None:
+            spec.overlay_mix = max(0.0, min(1.0, float(overlay["mix"])))
 
     def _resolve_emotion(
         self,
@@ -528,84 +516,34 @@ class FlexiblePipeline:
             return text_to_emotion(text)
         return EmotionVector(0.0, 0.0, 0.0)
 
-    def _build_effect(
-        self,
-        spec: SceneSpec,
-        visual_params: dict[str, Any],
-        seed: int,
-    ) -> Any:
+    def _build_effect(self, spec: SceneSpec, seed: int) -> Any:
         """根据 SceneSpec 构建效果 (可能是复合/变换/遮罩效果)"""
 
-        # 构建主效果
-        if spec.bg_effect == "cppn":
-            cppn_params = spec.bg_params
-            bg_effect = CPPNEffect(
-                seed=cppn_params.get("seed", seed),
-                num_hidden=cppn_params.get("num_hidden", 3),
-                layer_size=cppn_params.get("layer_size", 8),
-            )
-        elif spec.bg_effect in EFFECT_REGISTRY:
-            bg_effect = get_effect(spec.bg_effect)
-        else:
-            bg_effect = get_effect("plasma")
+        def make(name: str, params: dict[str, Any], default_seed: int) -> Any:
+            if name == "cppn":
+                return CPPNEffect.from_params(params, default_seed)
+            return get_effect(name)
 
-        # 如果有叠加效果，创建复合效果
+        bg_effect = make(spec.bg_effect, spec.bg_params, seed)
+
+        # 如果有叠加效果，创建复合效果: 遮罩合成 or 传统混合
         if spec.overlay_effect is not None:
-            if spec.overlay_effect == "cppn":
-                overlay_effect = CPPNEffect(
-                    seed=seed + 1000,
-                    num_hidden=spec.overlay_params.get("num_hidden", 2),
-                    layer_size=spec.overlay_params.get("layer_size", 6),
+            overlay_effect = make(spec.overlay_effect, spec.overlay_params, seed + 1000)
+            if spec.composition_mode != "blend" and spec.mask_type:
+                bg_effect = MaskedCompositeEffect(
+                    effect_a=bg_effect,
+                    effect_b=overlay_effect,
+                    mask=MASK_REGISTRY[spec.mask_type](),
+                    threshold=spec.mask_params.get("mask_threshold", 0.5),
+                    softness=spec.mask_params.get("mask_softness", 0.2),
                 )
-            elif spec.overlay_effect in EFFECT_REGISTRY:
-                overlay_effect = get_effect(spec.overlay_effect)
             else:
-                overlay_effect = None
-
-            if overlay_effect is not None:
-                # 选择合成方式: 传统混合 or 遮罩合成
-                if spec.composition_mode != "blend" and spec.mask_type:
-                    # 遮罩合成 - Masked composition
-                    mask_cls = MASK_REGISTRY.get(spec.mask_type)
-                    if mask_cls:
-                        mask_effect = mask_cls()
-                        bg_effect = MaskedCompositeEffect(
-                            effect_a=bg_effect,
-                            effect_b=overlay_effect,
-                            mask=mask_effect,
-                            threshold=spec.mask_params.get("mask_threshold", 0.5),
-                            softness=spec.mask_params.get("mask_softness", 0.2),
-                        )
-                    else:
-                        # Fallback to standard blend
-                        blend_map = {
-                            "ADD": BlendMode.ADD,
-                            "SCREEN": BlendMode.SCREEN,
-                            "OVERLAY": BlendMode.OVERLAY,
-                            "MULTIPLY": BlendMode.MULTIPLY,
-                        }
-                        blend_mode = blend_map.get(spec.overlay_blend, BlendMode.ADD)
-                        bg_effect = CompositeEffect(
-                            effect_a=bg_effect,
-                            effect_b=overlay_effect,
-                            mode=blend_mode,
-                            mix=spec.overlay_mix,
-                        )
-                else:
-                    # 传统混合 - Standard blend
-                    blend_map = {
-                        "ADD": BlendMode.ADD,
-                        "SCREEN": BlendMode.SCREEN,
-                        "OVERLAY": BlendMode.OVERLAY,
-                        "MULTIPLY": BlendMode.MULTIPLY,
-                    }
-                    blend_mode = blend_map.get(spec.overlay_blend, BlendMode.ADD)
-                    bg_effect = CompositeEffect(
-                        effect_a=bg_effect,
-                        effect_b=overlay_effect,
-                        mode=blend_mode,
-                        mix=spec.overlay_mix,
-                    )
+                bg_effect = CompositeEffect(
+                    effect_a=bg_effect,
+                    effect_b=overlay_effect,
+                    mode=BlendMode[spec.overlay_blend],
+                    mix=spec.overlay_mix,
+                )
 
         # 域变换包装 - Wrap with domain transforms
         if spec.domain_transforms:

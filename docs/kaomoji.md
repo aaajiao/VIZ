@@ -92,34 +92,20 @@ MOOD_CATEGORIES = {
               → KAOMOJI_SINGLE[parent]     （15 面孔随机选一）
 ```
 
-### VAD → Mood 映射（`grammar.py::_choose_kaomoji_mood`）
+### VAD → Mood 映射（`pipeline.py::_mood_from_valence_arousal`）
 
-3D 最近质心算法：计算输入 (V, A, D) 到 20 个情绪质心的欧几里得距离，选择最近的情绪。
+按 valence 分段，再看 arousal 是高（> 0.3）、低（< -0.3）还是中等，得到一组候选情绪。每张脸从中随机选一种：
 
-| 情绪 | Valence | Arousal | Dominance |
-|------|---------|---------|-----------|
-| euphoria | 0.8 | 0.8 | 0.5 |
-| happy | 0.6 | 0.0 | 0.3 |
-| excitement | 0.5 | 0.7 | 0.4 |
-| love | 0.7 | 0.2 | -0.3 |
-| proud | 0.5 | 0.3 | 0.8 |
-| relaxed | 0.4 | -0.6 | 0.1 |
-| angry | -0.6 | 0.7 | 0.7 |
-| anxiety | -0.4 | 0.6 | -0.4 |
-| fear | -0.7 | 0.7 | -0.7 |
-| panic | -0.8 | 0.9 | -0.3 |
-| sad | -0.5 | -0.4 | -0.3 |
-| lonely | -0.6 | -0.5 | -0.6 |
-| disappointed | -0.4 | -0.3 | 0.0 |
-| confused | 0.0 | 0.3 | -0.3 |
-| surprised | 0.1 | 0.9 | -0.2 |
-| thinking | 0.0 | -0.3 | 0.4 |
-| embarrassed | -0.2 | 0.3 | -0.6 |
-| bored | -0.1 | -0.7 | 0.0 |
-| sleepy | 0.1 | -0.8 | -0.3 |
-| neutral | 0.0 | 0.0 | 0.0 |
+| Valence | 高 Arousal | 其他 |
+|---------|-----------|------|
+| > 0.7 | euphoria, excitement, proud | love, relaxed, happy, proud |
+| 0.3 ~ 0.7 | excitement, happy, euphoria | relaxed, love, happy |
+| 0 ~ 0.3 | surprised, excited, happy | 中：neutral, thinking, relaxed；低：sleepy, relaxed, bored |
+| -0.3 ~ 0 | confused, surprised, anxiety | 中：confused, thinking, disappointed；低：bored, sleepy, disappointed |
+| -0.6 ~ -0.3 | anxiety, fear, angry | sad, lonely, disappointed |
+| < -0.6 | panic, fear, angry | sad, lonely, disappointed, fear |
 
-Dominance 轴使情绪选择更精确：高 Dominance 的愤怒与低 Dominance 的焦虑可区分，高 Dominance 的骄傲与低 Dominance 的爱也可区分。
+`vocabulary.kaomoji_moods` 会替换整个候选列表。
 
 ---
 
@@ -127,10 +113,10 @@ Dominance 轴使情绪选择更精确：高 Dominance 的愤怒与低 Dominance 
 
 ### 字体
 
-- 主字体：`DejaVuSansMono.ttf`（等宽）
+- 主字体：自带的 Unifont-JP（`lib/fonts.py::get_font`）
 - 字号：`min(200, max(1, 10 * size))`
   - size=1 → 10pt，size=20 → 200pt（上限 200pt）
-- 回退：`ImageFont.load_default()`
+- 回退：系统里的 Unifont、IPA、DejaVu 等字体，再回退到 `ImageFont.load_default()`
 
 ### 描边效果
 
@@ -192,11 +178,11 @@ anim = sprite.apply_animations(time)
 输入: text="市场暴跌 恐慌蔓延"
 
 1. text_to_emotion()
-   → VAD = (-0.85, +0.80, -0.65)
+   → VAD = (-0.79, +0.85, -0.65)
 
-2. _choose_kaomoji_mood(valence=-0.85, arousal=+0.80, dominance=-0.65)
-   → 3D 最近质心: 距 panic(-0.8, 0.9, -0.3) 最近
-   → mood = "panic"
+2. _mood_from_valence_arousal(-0.79, +0.85)
+   → 候选: panic, fear, angry
+   → 随机选中 mood = "panic"
 
 3. KAOMOJI_SINGLE["panic"]
    → 15 面孔中随机选一

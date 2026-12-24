@@ -49,13 +49,13 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 
 **Emotion system**: VAD (Valence-Arousal-Dominance) continuous space with 34 anchors in `procedural/flexible/emotion.py`. Each axis -1 to +1. Drives all visual parameters.
 
-**Content flow**: stdin JSON, `--input FILE|-`, or CLI args -> `make_content()` sanitizes + warns -> `FlexiblePipeline` -> rendered image -> stdout JSON with path. All errors, argparse ones included, exit code 1 with `{"status":"error"}`. stdout carries that one JSON object only; progress and tracebacks go to stderr. Successful output includes optional `"warnings"` list when inputs were clamped/truncated. Output schema is per-command (`generate` vs `convert`).
+**Content flow**: stdin JSON, `--input FILE|-`, or CLI args -> `make_content()` sanitizes + warns -> `FlexiblePipeline` -> rendered image -> stdout JSON with path. All errors, argparse ones included, exit code 1 with `{"status":"error"}`. stdout carries that one JSON object only; progress and tracebacks go to stderr. Successful output includes `"vad"` (the vector used) and an optional `"warnings"` list when inputs were clamped, truncated or ignored. Output schema is per-command (`generate` vs `convert`).
 
-**Director Mode**: CLI args `--transforms`, `--postfx`, `--blend-mode`, `--overlay`, `--overlay-mix`, `--composition`, `--mask`, `--variant`, `--color-scheme` expose all composition dimensions for precise AI control. Grammar diversity jitter ensures varied output even in delegate mode.
+**Director Mode**: CLI args `--transforms`, `--postfx`, `--blend-mode`, `--overlay`, `--overlay-mix`, `--composition`, `--mask`, `--variant`, `--color-scheme` expose all composition dimensions for precise AI control. Every accepted option must change the picture; a name that does not exist is an error, and input that cannot take effect is listed in `warnings`. Extra random choices an override needs come from their own seeded stream, so the rest of the picture stays the same. `tests/test_overrides.py` checks this for every option and effect parameter.
 
 **Character data**: `lib/box_chars.py` is the single source of truth for all character/gradient data (`GRADIENTS`, `CHARSETS`, `BORDER_SETS`). `procedural/palette.py` re-exports `GRADIENTS` as `ASCII_GRADIENTS` and owns color functions. `grammar.py` imports `CHARSETS`/`BORDER_SETS` to build decoration and particle char pools.
 
-**Color scheme**: Grammar defaults to procedural per-seed palette generation (`generate_palette()`); named schemes (`heat`, `rainbow`, `cool`, `matrix`, `plasma`, `ocean`, `fire`, `default`) are Director Mode overrides via `--color-scheme`. Continuous coloring via `value_to_color_continuous(warmth, saturation)` and custom palettes (`palette` field: list of RGB tuples) via `value_to_color_from_palette()` also supported. Stored in `SceneSpec.color_scheme` / `SceneSpec.palette` and passed to both Engine and bg_fill.
+**Color scheme**: Grammar defaults to procedural per-seed palette generation (`generate_palette()`); named schemes (`heat`, `rainbow`, `cool`, `matrix`, `plasma`, `ocean`, `fire`) are Director Mode overrides via `--color-scheme` and are sampled into a 16-color palette, so every effect follows them; `default` means the per-seed palette. Continuous coloring via `value_to_color_continuous(warmth, saturation)` and custom palettes (`palette` field: list of RGB tuples) via `value_to_color_from_palette()` also supported. Stored in `SceneSpec.color_scheme` / `SceneSpec.palette` and passed to both Engine and bg_fill.
 
 **Variable resolution**: Output size configurable via `width`/`height` (120-3840px, default 1080x1080). Internal buffer auto-computed as output ÷ 6.75 (minimum 40px). Supports non-square (portrait 1080x1920, preview 540x540). `FlexiblePipeline` already parameterized; `viz.py` computes sizes and passes through.
 
@@ -80,7 +80,7 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 | Task | Location |
 |------|----------|
 | New CLI command | `viz.py` -> add subparser + command function |
-| New background effect | `procedural/effects/` + register in `__init__.py` EFFECT_REGISTRY |
+| New background effect | `procedural/effects/` + register in `__init__.py` EFFECT_REGISTRY + list its params in `params.py` EFFECT_PARAMS |
 | Color scheme | `procedural/palette.py` -> `COLOR_SCHEMES` + `generate_palette()` + color functions |
 | Style preset | `procedural/style_presets.py` -> `STYLE_PRESETS` dict |
 | ASCII gradient | `lib/box_chars.py` -> `GRADIENTS` (single source; `palette.py` re-exports as `ASCII_GRADIENTS`) |
@@ -117,11 +117,15 @@ class MyEffect:
 # Register in procedural/effects/__init__.py:
 from .my_effect import MyEffect
 EFFECT_REGISTRY['my_effect'] = MyEffect
+
+# List its params and defaults in procedural/effects/params.py. The CLI checks
+# names against this table, and tests check that every param changes the output:
+EFFECT_PARAMS['my_effect'] = {'param': 1.0}
 ```
 
 ## MP4 Output
 
-MP4 uses FFmpeg subprocess (not a Python library). Gracefully degrades to GIF-only if FFmpeg unavailable. Triggered via `--video --mp4` flags.
+MP4 uses FFmpeg subprocess (not a Python library). Gracefully degrades to GIF-only if FFmpeg unavailable. Triggered via `--mp4`, which implies `--video`.
 
 ## Version & Release
 
