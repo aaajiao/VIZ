@@ -5,6 +5,7 @@
 Unified content structure passed by AI via stdin JSON for rendering layer.
 """
 
+import re
 from datetime import datetime
 
 from lib.kaomoji_data import KAOMOJI_MULTILINE, KAOMOJI_SINGLE, MOOD_CATEGORIES
@@ -14,17 +15,23 @@ _MAX_TITLE = 80
 _MAX_BODY = 500
 _MAX_METRIC_LEN = 60
 _MAX_METRICS = 10
+
+# 换行一类的空白变成空格，其余控制字符去掉；字体画不了它们
+# Line breaks and tabs become spaces, other control characters go: no font can draw them
+_BREAKS = re.compile(r"[\t-\r\x1c-\x1f\x85\u2028\u2029]+")
+_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _VOCABULARY_FIELDS = ("particles", "kaomoji_moods", "decoration_chars", "ambient_words")
 _KNOWN_MOODS = {*KAOMOJI_SINGLE, *KAOMOJI_MULTILINE}.union(*MOOD_CATEGORIES.values())
 
 
-def _clean_text(value, field, warnings, max_len=None):
+def _clean_text(value, field, warnings, max_len=None, one_line=True):
     """
     转成可绘制的字符串 - Coerce to a drawable string
 
     数字转成字符串；列表、字典等丢弃并记警告；孤立代理字符换成 "?"。
     Numbers become strings, other types are dropped with a warning, and lone
-    surrogates (which no font or encoder accepts) become "?".
+    surrogates (which no font or encoder accepts) become "?". With one_line,
+    line breaks become spaces and other control characters are removed.
     """
     if value is None:
         return None
@@ -34,6 +41,8 @@ def _clean_text(value, field, warnings, max_len=None):
         warnings.append(f"{field} ignored: expected a string, got {type(value).__name__}")
         return None
     value = value.encode("utf-8", "replace").decode("utf-8")
+    if one_line:
+        value = _CONTROLS.sub("", _BREAKS.sub(" ", value))
     if max_len is not None and len(value) > max_len:
         warnings.append(f"{field} truncated from {len(value)} to {max_len} chars")
         value = value[:max_len] + "..."
@@ -156,7 +165,7 @@ def make_content(data=None):
 
     headline = _clean_text(data.get("headline"), "headline", warnings, _MAX_HEADLINE)
     title = _clean_text(data.get("title"), "title", warnings, _MAX_TITLE)
-    body = _clean_text(data.get("body"), "body", warnings, _MAX_BODY)
+    body = _clean_text(data.get("body"), "body", warnings, _MAX_BODY, one_line=False)
     emotion = _clean_text(data.get("emotion"), "emotion", warnings)
     if "timestamp" in data:
         timestamp = _clean_text(data["timestamp"], "timestamp", warnings)

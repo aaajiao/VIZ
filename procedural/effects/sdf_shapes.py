@@ -133,10 +133,12 @@ class SDFShapesEffect(BaseEffect):
         speed = ctx.params.get("speed", 1.0)
 
         # 生成形状
+        aspect = ctx.width / ctx.height if ctx.height > 0 else 1.0
         shapes = []
         for i in range(shape_count):
-            # 使用 RNG 生成随机位置和半径
-            x = ctx.rng.uniform(0.2, 0.8)
+            # 使用 RNG 生成随机位置和半径。x 和 main() 里一样乘宽高比，否则横图里形状全挤在左半边
+            # x is scaled by the aspect ratio as in main(), or shapes crowd the left half in landscape
+            x = ctx.rng.uniform(0.2, 0.8) * aspect
             y = ctx.rng.uniform(0.2, 0.8)
             radius = ctx.rng.uniform(radius_min, radius_max)
             # 每个形状有独立的相位偏移（用于动画）

@@ -47,6 +47,8 @@
 
 from __future__ import annotations
 
+import copy
+import math
 import os
 import random
 import sys
@@ -55,13 +57,14 @@ from typing import Any, cast
 from PIL import Image
 
 from lib.kaomoji import pick_kaomoji
+from lib.text import fit_text, keep_inside, text_box
 from procedural.engine import Engine, frame_count
 from procedural.effects import get_effect
 from procedural.effects.params import matching_effects
 from procedural.compositor import CompositeEffect, MaskedCompositeEffect, BlendMode
 from procedural.transforms import TransformedEffect, TRANSFORM_REGISTRY
 from procedural.masks import MASK_REGISTRY
-from procedural.palette import value_to_color
+from procedural.palette import ensure_contrast, value_to_color
 from procedural.layouts import (
     random_scatter,
     grid_with_jitter,
@@ -76,11 +79,32 @@ from .emotion import (
     text_to_emotion,
     emotion_from_name,
 )
-from .color_space import ContinuousColorSpace
+from .color_space import ContinuousColorSpace, palette_from_colors
 from .modulator import modulate_visual_params
 from .grammar import COMPOSITION_MASKS, VisualGrammar, SceneSpec
 from .cppn import CPPNEffect
 from .decorations import CHAR_DECORATIONS, build_decoration_sprites
+
+# 下面的尺寸都以 1080 px 的短边为准，其他画布按比例缩放
+# Sizes below are for a canvas whose short side is 1080 px; other canvases scale them
+_DESIGN_SIZE = 1080
+_MARGIN = 40
+_MIN_FONT_SIZE = 8  # 像素，再小就读不出来 - Pixels; smaller text cannot be read
+_TEXT_SIZE = 32  # 文字元素 size=1.0 的字号 - Font size of a text element with size 1.0
+
+# 用户给的内容必须读得清；其余文字只是氛围
+# Text that comes from the user must be readable; other words are only atmosphere
+_CONTENT_ROLES = frozenset({"title", "headline", "metric", "timestamp"})
+
+
+def _overlap(a: tuple[float, ...], b: tuple[float, ...], gap: float) -> bool:
+    """两个 (left, top, right, bottom) 范围是否靠得比 gap 更近 - Whether two boxes are closer than `gap`"""
+    return (
+        a[0] < b[2] + gap
+        and b[0] < a[2] + gap
+        and a[1] < b[3] + gap
+        and b[1] < a[3] + gap
+    )
 
 
 class FlexiblePipeline:
@@ -92,6 +116,7 @@ class FlexiblePipeline:
         internal_size: 内部渲染分辨率
         output_size: 输出分辨率
         drift_amount: 参数漂移强度 (0=无漂移, 1=最大)
+        warnings: 上一次生成时画不好的内容 - What the last image could not show properly
     """
 
     def __init__(
@@ -111,6 +136,7 @@ class FlexiblePipeline:
         self._rng = random.Random(seed)
         self._color_space = ContinuousColorSpace()
         self.last_frames: list[Image.Image] | None = None
+        self.warnings: list[str] = []
 
     def generate(
         self,
@@ -267,6 +293,8 @@ class FlexiblePipeline:
         返回:
             (engine, 传给 Engine.render_frame 的 effect/sprites/seed/params)
         """
+        self.warnings = []
+
         # === 1. 情感向量 → 连续视觉参数 ===
         ev = self._resolve_emotion(text, emotion, emotion_vector)
         visual_params = ev.to_visual_params()
@@ -298,7 +326,9 @@ class FlexiblePipeline:
                 and spec.decoration_style not in CHAR_DECORATIONS
             ):
                 # 换成会画这些字符的样式 - Switch to a style that draws the given characters
-                spec.decoration_style = random.Random(f"{seed}:decoration").choice(CHAR_DECORATIONS)
+                spec.decoration_style = random.Random(f"{seed}:char-style").choice(
+                    CHAR_DECORATIONS
+                )
         if overrides:
             self._apply_overrides(spec, overrides, seed, visual_params)
 
@@ -570,11 +600,15 @@ class FlexiblePipeline:
         title: str | None,
     ) -> list[Any]:
         """根据 SceneSpec 构建精灵列表"""
+        # 每一部分用自己的随机流，换掉其中一部分时其余的不变
+        # Each part draws from its own stream, so replacing one leaves the others alone
         rng = random.Random(seed)
-        # 选脸用独立的随机流，不影响布局抽样 - Faces draw from their own stream, so layout draws do not shift
+        mood_rng = random.Random(f"{seed}:mood")
         face_rng = random.Random(f"{seed}:kaomoji")
-        sprites = []
+        sprites: list[Any] = []
         w, h = self.output_size
+        unit = min(w, h) / _DESIGN_SIZE
+        margin = round(_MARGIN * unit)
 
         # 生成调色板
         palette = self._color_space.generate_palette(
@@ -582,6 +616,8 @@ class FlexiblePipeline:
             saturation=spec.saturation,
             brightness=spec.brightness,
         )
+        if spec.palette_forced and spec.palette:
+            palette = palette_from_colors(spec.palette)
 
         # === 布局 ===
         positions = self._generate_positions(
@@ -599,6 +635,7 @@ class FlexiblePipeline:
         )
 
         # === 颜文字精灵 ===
+        outline = palette["outline"]
         # Override moods from vocabulary if present
         if spec.kaomoji_mood_overrides:
             mood_options: list[str] = spec.kaomoji_mood_overrides
@@ -614,7 +651,7 @@ class FlexiblePipeline:
                 px, py = pos
                 size = rng.randint(*spec.kaomoji_size_range)
 
-            mood = rng.choice(mood_options)
+            mood = mood_rng.choice(mood_options)
             phase = i * 0.5  # 错开相位
 
             # 从文法动画配置构建精灵动画 (注入每个精灵的相位)
@@ -622,40 +659,49 @@ class FlexiblePipeline:
             for tmpl in anim_templates:
                 anim = dict(tmpl)
                 if anim["type"] == "floating":
+                    anim["amp"] = float(anim.get("amp", 0.0)) * unit
                     anim["phase"] = phase
-                    anim["speed"] = float(anim.get("speed", 1.0)) + rng.random() * 0.5
+                    anim["speed"] = float(anim.get("speed", 1.0)) + mood_rng.random() * 0.5
                 elif anim["type"] == "breathing":
-                    anim["speed"] = float(anim.get("speed", 2.0)) + rng.random()
+                    anim["speed"] = float(anim.get("speed", 2.0)) + mood_rng.random()
                 sprite_anims.append(anim)
 
-            sprite = KaomojiSprite(
-                mood=mood,
-                x=px,
-                y=py,
-                color=tuple(palette["primary"]),
-                outline_color=tuple(palette["outline"]),
-                scale=max(3, size // 25),
-                animations=sprite_anims,
-                art=pick_kaomoji(mood, face_rng),
+            sprites.append(
+                KaomojiSprite(
+                    mood=mood,
+                    x=px,
+                    y=py,
+                    color=ensure_contrast(palette["primary"], outline, 4.5),
+                    outline_color=outline,
+                    scale=size / 25 * unit,
+                    animations=sprite_anims,
+                    art=pick_kaomoji(mood, face_rng),
+                    margin=margin // 2,
+                )
             )
-            sprites.append(sprite)
 
         # === 中心颜文字 ===
+        occupied = []
         if spec.has_central_kaomoji:
-            central_mood = rng.choice(mood_options)
-            sprite = KaomojiSprite(
-                mood=central_mood,
-                x=w // 2 - spec.central_size // 2,
-                y=h // 2 - spec.central_size // 2,
-                color=tuple(palette["accent"]),
-                outline_color=tuple(palette["outline"]),
-                scale=max(9, spec.central_size // 20),
-                animations=[
-                    {"type": "breathing", "amp": spec.breath_amp * 1.5, "speed": 1.5},
-                ],
-                art=pick_kaomoji(central_mood, face_rng),
+            central_mood = random.Random(f"{seed}:central").choice(mood_options)
+            sprites.append(
+                KaomojiSprite(
+                    mood=central_mood,
+                    x=w / 2,
+                    y=h / 2,
+                    color=ensure_contrast(palette["accent"], outline, 4.5),
+                    outline_color=outline,
+                    scale=spec.central_size / 20 * unit,
+                    animations=[
+                        {"type": "breathing", "amp": spec.breath_amp * 1.5, "speed": 1.5},
+                    ],
+                    art=pick_kaomoji(central_mood, face_rng),
+                    margin=margin // 2,
+                )
             )
-            sprites.append(sprite)
+            center_box = self._face_box(sprites[-1], w / 2 / unit, h / 2 / unit)
+            self._push_away(sprites[:-1], center_box)
+            occupied.append(center_box)
 
         if spec.decoration_style != "none":
             deco_sprites = build_decoration_sprites(
@@ -664,61 +710,197 @@ class FlexiblePipeline:
                 palette=palette,
                 width=w,
                 height=h,
-                rng=rng,
+                rng=random.Random(f"{seed}:decoration"),
+                margin=margin,
+                font_size=max(_MIN_FONT_SIZE, round(_TEXT_SIZE * unit)),
             )
             sprites.extend(deco_sprites)
 
         # === 粒子文字 ===
         if spec.particle_chars:
-            particle_sprites = self._build_particle_sprites(spec, palette, w, h, rng)
+            particle_rng = random.Random(f"{seed}:particles")
+            particle_sprites = self._build_particle_sprites(spec, palette, w, h, particle_rng)
             sprites.extend(particle_sprites)
 
-        # === 氛围文字 ===
-        for elem in spec.text_elements:
-            ex, ey = elem["position"]
-            px = int(ex * w)
-            py = int(ey * h)
-            opacity = elem.get("opacity", 0.6)
-            # 通过降低颜色亮度模拟透明度
-            dim_factor = max(0.2, opacity)
-            secondary = tuple(palette["secondary"])
-            text_color = tuple(int(c * dim_factor) for c in secondary)
-            sprites.append(
-                TextSprite(
-                    text=elem["text"],
-                    x=px,
-                    y=py,
-                    color=text_color,
-                    glow_color=tuple(palette.get("glow", text_color)),
-                    glow_size=1,
-                    animations=[
-                        {
-                            "type": "floating",
-                            "amp": 2.0,
-                            "speed": 0.3,
-                            "phase": rng.uniform(0, 6.28),
-                        },
-                    ],
-                )
+        # === 标题、内容和氛围文字 ===
+        sprites.extend(
+            self._build_text_sprites(
+                spec, palette, w, h, random.Random(f"{seed}:text"), title, occupied
             )
-
-        # === 标题文字 ===
-        if title:
-            sprites.append(
-                TextSprite(
-                    text=title,
-                    x=w // 2 - len(title) * 4,
-                    y=30,
-                    color=tuple(palette["primary"]),
-                    glow_color=tuple(palette["glow"]),
-                    glow_size=2,
-                    animations=[
-                        {"type": "breathing", "amp": 0.03, "speed": 1.0},
-                    ],
-                )
-            )
+        )
 
         return sprites
+
+    def _face_box(self, face: Any, x: float, y: float) -> tuple[float, ...]:
+        """
+        脸的中心放在 (x, y) 时占的范围 - Box of a face centred on (x, y)
+
+        坐标都按 1080 设计尺寸，不随画布取整。
+        All coordinates are at the 1080 design size, so no canvas rounds them differently.
+        """
+        unit = min(self.output_size) / _DESIGN_SIZE
+        width, height = (side / unit for side in self.output_size)
+        face = copy.copy(face)
+        face.scale /= unit
+        face.margin = _MARGIN // 2
+        text, size = face.layout((width, height))
+        box = text_box(text, max(1, round(size)), "left")
+        x, y = keep_inside(x, y, box, width, height, face.margin)
+        return x + box[0], y + box[1], x + box[2], y + box[3]
+
+    def _push_away(self, faces: list[Any], center_box: tuple[float, ...]) -> None:
+        """
+        把压住中心脸的小脸往外推 - Push faces outward until they clear the central one
+
+        参数:
+            faces: 周围的颜文字精灵
+            center_box: 中心脸占的范围，见 _face_box()
+        """
+        unit = min(self.output_size) / _DESIGN_SIZE
+        width, height = (side / unit for side in self.output_size)
+        step = _DESIGN_SIZE * 0.02
+        for i, face in enumerate(faces):
+            start_x, start_y = face.x / unit, face.y / unit
+            dx, dy = start_x - width / 2, start_y - height / 2
+            distance = math.hypot(dx, dy)
+            if distance < 1:
+                # 正好在中心，按序号分散方向 - Exactly at the centre: spread out by index
+                dx, dy, distance = math.cos(i * 2.4 + 1.2), math.sin(i * 2.4 + 1.2), 1.0
+            for n in range(40):
+                x = start_x + dx / distance * step * n
+                y = start_y + dy / distance * step * n
+                if not _overlap(self._face_box(face, x, y), center_box, _MARGIN // 2):
+                    face.x, face.y = x * unit, y * unit
+                    break
+
+    def _build_text_sprites(
+        self,
+        spec: SceneSpec,
+        palette: dict[str, Any],
+        w: int,
+        h: int,
+        rng: random.Random,
+        title: str | None,
+        occupied: list[tuple[float, ...]],
+    ) -> list[Any]:
+        """
+        生成标题、内容和氛围文字 - Build the title, the content text and the ambient words
+
+        内容文字断行、缩小、挪开，保证完整可读，画在氛围文字上面。
+        Content text is wrapped, shrunk and moved apart so all of it can be read,
+        and it is drawn on top of the ambient words.
+
+        排版按 1080 设计尺寸计算，最后才换算成像素，所以小预览图的布局和大图一样。
+        The layout is worked out at the 1080 design size and only then turned into
+        pixels, so a small preview is laid out like the full image.
+
+        参数:
+            occupied: 内容文字要避开的范围，例如中心脸，见 _face_box()
+        """
+        unit = min(w, h) / _DESIGN_SIZE
+        width, height = w / unit, h / unit
+        # 小画布上字号不能低于 8 像素 - Small canvases still get fonts of at least 8 px
+        min_size = max(1, math.ceil(_MIN_FONT_SIZE / unit))
+        elements = list(spec.text_elements)
+        if title:
+            elements.append(
+                {"text": title, "position": (0.5, 0.05), "size": 1.8, "role": "title"}
+            )
+
+        ambient: list[Any] = []
+        content: list[Any] = []
+        taken = list(occupied)
+        for elem in elements:
+            role = elem.get("role")
+            is_content = role in _CONTENT_ROLES
+            wanted = round(_TEXT_SIZE * elem.get("size", 1.0))
+            ex, ey = elem["position"]
+            while True:
+                text, size = fit_text(
+                    elem["text"], wanted, max_width=width - 2 * _MARGIN, min_size=min_size
+                )
+                box = text_box(text, size)
+                x, y = keep_inside(ex * width, ey * height, box, width, height, _MARGIN)
+                if not is_content:
+                    break
+                spot = self._free_spot(x, y, box, taken, height, _MARGIN)
+                if spot is not None:
+                    y = spot
+                elif size > min_size:
+                    # 没有空位，缩小再找 - No free spot: try again with smaller text
+                    wanted = max(min_size, int(size * 0.85))
+                    continue
+                else:
+                    self.warnings.append(
+                        f"{role} overlaps other text: too much text for a {w}x{h} image"
+                    )
+                taken.append((x + box[0], y + box[1], x + box[2], y + box[3]))
+                break
+
+            # 通过降低颜色亮度模拟透明度；内容文字再提亮到读得清
+            # Dimming stands in for opacity; content text is lightened again until readable
+            base = palette["primary" if role in ("title", "headline") else "secondary"]
+            dim_factor = max(0.2, elem.get("opacity", 1.0))
+            color = tuple(int(c * dim_factor) for c in base)
+            if is_content:
+                color = ensure_contrast(color, palette["bg"], 4.5)
+
+            # 小字周围是暗晕，亮的发光会盖住笔画
+            # Small text gets a dark halo, because a bright glow would drown its thin strokes
+            glow = palette["glow" if role in ("title", "headline") else "bg"]
+            sprite = TextSprite(
+                text=text,
+                x=x * unit,
+                y=y * unit,
+                color=color,
+                font_size=max(_MIN_FONT_SIZE, int(size * unit)),
+                outline_color=palette["bg"],
+                glow_color=glow if is_content else None,
+                margin=round(_MARGIN * unit) // 2,
+                on_top=is_content,
+                animations=[
+                    {
+                        "type": "floating",
+                        "amp": 2.0 * unit,
+                        "speed": 0.3,
+                        "phase": rng.uniform(0, 6.28),
+                    },
+                ],
+            )
+            (content if is_content else ambient).append(sprite)
+
+        return ambient + content
+
+    @staticmethod
+    def _free_spot(
+        x: float,
+        y: float,
+        box: tuple[int, int, int, int],
+        taken: list[tuple[float, ...]],
+        height: float,
+        margin: int,
+    ) -> float | None:
+        """
+        上下挪动，避开已经放好的内容文字 - Move text up or down until it clears the content placed before it
+
+        没有空位时返回 None - Returns None when there is no free spot
+        """
+        gap = max(2, margin // 4)
+
+        def is_free(at: float) -> bool:
+            if at + box[1] < margin or at + box[3] > height - margin:
+                return False
+            here = (x + box[0], at + box[1], x + box[2], at + box[3])
+            return not any(_overlap(here, other, gap) for other in taken)
+
+        # 候选位置：原处，以及紧贴每个已放文字的上方和下方，近的优先，一样近就往下
+        # Candidates: where it is, then right above or below each placed text.
+        # The nearest wins, and the lower one when two are equally near
+        spots = [y]
+        for _, top, _, bottom in taken:
+            spots += [top - gap - box[3] - 1, bottom + gap - box[1] + 1]
+        spots.sort(key=lambda at: (round(abs(at - y) / gap), at < y))
+        return next((at for at in spots if is_free(at)), None)
 
     def _build_particle_sprites(
         self,
@@ -731,24 +913,23 @@ class FlexiblePipeline:
         """生成粒子字符精灵"""
         particles: list[Any] = []
         chars = spec.particle_chars
-        color = tuple(palette.get("dim", (60, 60, 60)))
+        unit = min(w, h) / _DESIGN_SIZE
+        margin = round(_MARGIN * unit / 2)
         count = rng.randint(10, 25)
 
         for _ in range(count):
-            ch = rng.choice(chars)
-            x = rng.randint(20, w - 20)
-            y = rng.randint(20, h - 20)
             particles.append(
                 TextSprite(
-                    text=ch,
-                    x=x,
-                    y=y,
-                    color=color,
-                    scale=1.0,
+                    text=rng.choice(chars),
+                    x=rng.uniform(margin, w - margin),
+                    y=rng.uniform(margin, h - margin),
+                    color=palette["dim"],
+                    font_size=max(_MIN_FONT_SIZE, round(_TEXT_SIZE * unit)),
+                    margin=margin,
                     animations=[
                         {
                             "type": "floating",
-                            "amp": rng.uniform(2, 6),
+                            "amp": rng.uniform(2, 6) * unit,
                             "speed": rng.uniform(0.2, 0.8),
                             "phase": rng.uniform(0, 6.28),
                         }
@@ -770,14 +951,17 @@ class FlexiblePipeline:
         if layout_type == "random_scatter":
             return random_scatter(width, height, count, rng)
         elif layout_type == "grid_jitter":
-            return grid_with_jitter(width, height, count, rng, jitter=30)
+            jitter = 30 * min(width, height) / _DESIGN_SIZE
+            return grid_with_jitter(width, height, count, rng, jitter=jitter)
         elif layout_type == "spiral":
             return spiral_layout(width, height, count, rng)
         elif layout_type == "force_directed":
             return force_directed_layout(width, height, count, rng, iterations=30)
         elif layout_type == "preset":
             preset = rng.choice(LAYOUT_PRESETS)
-            return list(cast(list[tuple[int, int, int]], preset["positions"]))[:count]
+            places = cast(list[tuple[int, int, int]], preset["positions"])
+            sx, sy = width / _DESIGN_SIZE, height / _DESIGN_SIZE
+            return [(x * sx, y * sy, size) for x, y, size in places[:count]]
         else:
             return random_scatter(width, height, count, rng)
 

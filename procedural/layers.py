@@ -8,8 +8,11 @@ Sprite Layer Animation System - 精灵层动画系统
 核心类型::
 
     Sprite         - 精灵基类 (position, scale, color, rotation)
-    TextSprite     - 文字精灵 (使用 draw_glow_text 渲染)
-    KaomojiSprite  - 颜文字精灵 (使用 draw_kaomoji 渲染)
+    TextSprite     - 文字精灵
+    KaomojiSprite  - 颜文字精灵
+
+坐标都是精灵的中心，用随包的 Unifont 绘制 (lib/text.py)。
+Positions are sprite centres; both kinds draw with the bundled Unifont.
 
 动画函数::
 
@@ -22,7 +25,7 @@ Sprite Layer Animation System - 精灵层动画系统
     from procedural.layers import TextSprite, KaomojiSprite
 
     # 文字精灵
-    text = TextSprite('MARKET', x=100, y=100, color=(0, 255, 0))
+    text = TextSprite('MARKET', x=540, y=100, color=(0, 255, 0), font_size=64)
     text.render(image, time=1.5)
 
     # 颜文字精灵
@@ -38,9 +41,16 @@ Sprite Layer Animation System - 精灵层动画系统
 import colorsys
 import math
 from dataclasses import dataclass, field
-from typing import Any, List, Tuple, Optional
+from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image
+
+try:
+    from lib.kaomoji import pick_kaomoji
+    from lib.text import draw_text, fit_size
+except ImportError:
+    from viz.lib.kaomoji import pick_kaomoji  # pyright: ignore[reportMissingImports]
+    from viz.lib.text import draw_text, fit_size  # pyright: ignore[reportMissingImports]
 
 # === 动画函数 (Animation Functions) ===
 
@@ -176,15 +186,17 @@ class Sprite:
     支持通过 animations 列表挂载动画效果。
 
     属性:
-        x: X 坐标 (像素)
-        y: Y 坐标 (像素)
+        x: 中心 X 坐标 (像素)
+        y: 中心 Y 坐标 (像素)
         scale: 缩放系数 (1.0 = 原始大小)
         color: 颜色 (十六进制字符串或 RGB 元组)
         rotation: 旋转角度 (弧度，当前保留，渲染时未使用)
         visible: 是否可见 (False 时跳过渲染)
         animations: 动画效果配置列表
+        margin: 给定时把精灵留在画布内，离边缘至少这么多像素 (None = 不限制)
+        on_top: 在滤镜和对比度调整之后再画，用于必须读得清的文字
 
-    animations 格式::
+    animations 格式 (color_cycle 不给 base_hue 时从精灵自己的颜色开始转)::
 
         [
             {'type': 'breathing', 'amp': 0.1, 'speed': 2.0},
@@ -205,6 +217,8 @@ class Sprite:
     rotation: float = 0.0
     visible: bool = True
     animations: list[dict[str, Any]] = field(default_factory=list)
+    margin: int | None = None
+    on_top: bool = False
 
     @property
     def position(self):
@@ -262,16 +276,28 @@ class Sprite:
                 result["y_offset"] += y_off
 
             elif anim_type == "color_cycle":
-                rgb = color_cycle(
+                # 从精灵自己的颜色开始，第 0 秒就是原色
+                # Start from the sprite's own color, so time 0 shows that color
+                own = _resolve_color(self.color)
+                hue, sat, val = colorsys.rgb_to_hsv(*(c / 255 for c in own))
+                result["color"] = color_cycle(
                     time,
-                    base_hue=anim.get("base_hue", 0.0),
+                    base_hue=anim.get("base_hue", hue),
                     speed=anim.get("speed", 1.0),
-                    saturation=anim.get("saturation", 1.0),
-                    value=anim.get("value", 1.0),
+                    saturation=anim.get("saturation", sat),
+                    value=anim.get("value", val),
                 )
-                result["color"] = rgb
 
         return result
+
+    @property
+    def peak_scale(self):
+        """呼吸到最大时的缩放倍数 - Largest factor the breathing animations reach"""
+        peak = 1.0
+        for anim in self.animations:
+            if anim.get("type") == "breathing":
+                peak *= 1.0 + abs(anim.get("amp", 0.05))
+        return peak
 
     def render(self, image, time=0.0):
         """
@@ -293,20 +319,20 @@ class TextSprite(Sprite):
     """
     文字精灵 - Text Sprite
 
-    在图像上绘制带发光效果的文字，支持呼吸/浮动/颜色循环动画。
-    使用 viz.lib.effects.draw_glow_text() 进行渲染。
+    以 (x, y) 为中心绘制文字，支持呼吸/浮动/颜色循环动画。
 
     属性 (继承自 Sprite):
-        x, y, scale, color, rotation, visible, animations
+        x, y, scale, color, rotation, visible, animations, margin, on_top
 
     附加属性:
-        text: 要显示的文字字符串
-        glow_color: 发光颜色 (十六进制或 RGB 元组)
-        glow_size: 发光强度 (传递给 draw_glow_text 的 size 参数)
+        text: 要显示的文字，可以含换行符
+        font_size: 字号 (像素)，实际字号是 font_size × scale
+        outline_color: 描边颜色 (十六进制或 RGB 元组，可选)
+        glow_color: 描边外的发光颜色 (十六进制或 RGB 元组，可选)
 
     示例::
 
-        sprite = TextSprite('BULL MARKET', x=100, y=100, color=(0, 255, 0))
+        sprite = TextSprite('BULL MARKET', x=540, y=100, color=(0, 255, 0), font_size=64)
         sprite.animations = [
             {'type': 'breathing', 'amp': 0.08, 'speed': 3.0},
             {'type': 'floating', 'amp': 10, 'speed': 1.2},
@@ -321,11 +347,14 @@ class TextSprite(Sprite):
         y=0.0,
         color=(255, 255, 255),
         glow_color=None,
-        glow_size=1,
         scale=1.0,
         rotation=0.0,
         visible=True,
         animations=None,
+        font_size=32,
+        outline_color=None,
+        margin=None,
+        on_top=False,
     ):
         super().__init__(
             x=x,
@@ -335,17 +364,17 @@ class TextSprite(Sprite):
             rotation=rotation,
             visible=visible,
             animations=animations or [],
+            margin=margin,
+            on_top=on_top,
         )
         self.text = text
+        self.font_size = font_size
+        self.outline_color = outline_color
         self.glow_color = glow_color
-        self.glow_size = glow_size
 
     def render(self, image, time=0.0):
         """
         将文字精灵渲染到图像 - Render Text to Image
-
-        应用动画效果后，使用 draw_glow_text 绘制文字。
-        如果没有 glow_color，使用普通 ImageDraw.text 绘制。
 
         参数:
             image: PIL Image 对象
@@ -354,45 +383,18 @@ class TextSprite(Sprite):
         if not self.visible:
             return
 
-        # === 应用动画 ===
         anim = self.apply_animations(time)
-
-        # 计算最终位置
-        draw_x = self.x
-        draw_y = self.y + anim["y_offset"]
-
-        # 计算最终颜色
-        if anim["color"] is not None:
-            final_color = anim["color"]
-        else:
-            final_color = _resolve_color(self.color)
-
-        # 计算 glow size (基于动画缩放)
-        effective_glow_size = max(1, int(self.glow_size * anim["scale"]))
-
-        draw = ImageDraw.Draw(image)
-
-        # === 绘制文字 ===
-        if self.glow_color is not None:
-            glow_rgb = _resolve_color(self.glow_color)
-            _draw_glow_text(
-                draw,
-                int(draw_x),
-                int(draw_y),
-                self.text,
-                final_color,
-                glow_rgb,
-                size=effective_glow_size,
-            )
-        else:
-            # 简单绘制 (无发光)，使用缩放的粗细模拟
-            for dx in range(max(1, effective_glow_size)):
-                for dy in range(max(1, effective_glow_size)):
-                    draw.text(
-                        (int(draw_x) + dx, int(draw_y) + dy),
-                        self.text,
-                        fill=final_color,
-                    )
+        draw_text(
+            image,
+            self.x,
+            self.y + anim["y_offset"],
+            self.text,
+            self.font_size * anim["scale"],
+            anim["color"] or _resolve_color(self.color),
+            outline_color=self.outline_color and _resolve_color(self.outline_color),
+            glow_color=self.glow_color and _resolve_color(self.glow_color),
+            margin=self.margin,
+        )
 
 
 # === 颜文字精灵 (Kaomoji Sprite) ===
@@ -402,23 +404,26 @@ class KaomojiSprite(Sprite):
     """
     颜文字精灵 - Kaomoji Sprite
 
-    在图像上绘制 ASCII 颜文字，支持呼吸/浮动/颜色循环动画。
-    使用 viz.lib.kaomoji.draw_kaomoji() 进行渲染。
+    以 (x, y) 为中心绘制颜文字，支持呼吸/浮动/颜色循环动画。
 
     属性 (继承自 Sprite):
-        x, y, scale, color, rotation, visible, animations
+        x, y, scale, color, rotation, visible, animations, margin
 
     附加属性:
         mood: 情绪类型 ('bull', 'bear', 'neutral', 'euphoria', 'panic' 等)
         outline_color: 轮廓颜色 (十六进制或 RGB 元组)
         art: 选定的颜文字，每一帧都画同一个 (默认首次渲染时按 mood 随机选)
 
+    字号是 10 × scale 像素。给定 margin 时，放不下的脸会缩小，动画也不会让它出界。
+    The font size is 10 × scale pixels. With a margin, a face that does not fit
+    shrinks, and animations never push it off the canvas.
+
     示例::
 
-        sprite = KaomojiSprite('bull', x=200, y=200, color=(0, 255, 0))
+        sprite = KaomojiSprite('bull', x=200, y=200, color=(0, 255, 0), scale=6)
         sprite.animations = [
             {'type': 'floating', 'amp': 15, 'speed': 0.8},
-            {'type': 'color_cycle', 'base_hue': 0.3, 'speed': 0.2},
+            {'type': 'color_cycle', 'speed': 0.2},
         ]
         sprite.render(image, time=3.0)
     """
@@ -435,6 +440,7 @@ class KaomojiSprite(Sprite):
         visible=True,
         animations=None,
         art=None,
+        margin=None,
     ):
         super().__init__(
             x=x,
@@ -444,17 +450,37 @@ class KaomojiSprite(Sprite):
             rotation=rotation,
             visible=visible,
             animations=animations or [],
+            margin=margin,
         )
         self.mood = mood
         self.outline_color = outline_color
         self.art = art
 
+    def layout(self, image_size, time=0.0):
+        """
+        这一刻要画的内容和字号 - What to draw at this moment, and how large
+
+        参数:
+            image_size: 画布 (宽, 高)
+            time: 当前时间 (秒)
+
+        返回:
+            (文字, 字号)
+        """
+        # 只选一次，否则动画每帧换脸 - Pick once, or animations change face every frame
+        if self.art is None:
+            self.art = pick_kaomoji(self.mood)
+        text = self.art if isinstance(self.art, str) else "\n".join(self.art)
+
+        size = 10 * self.scale
+        if self.margin is not None:
+            room = [(side - 2 * self.margin) / self.peak_scale for side in image_size]
+            size = fit_size(text, size, *room)
+        return text, size * self.apply_animations(time)["scale"] / self.scale
+
     def render(self, image, time=0.0):
         """
         将颜文字精灵渲染到图像 - Render Kaomoji to Image
-
-        应用动画效果后，使用 draw_kaomoji 绘制颜文字。
-        如果 draw_kaomoji 不可用，回退到直接 ImageDraw 文字绘制。
 
         参数:
             image: PIL Image 对象
@@ -463,58 +489,27 @@ class KaomojiSprite(Sprite):
         if not self.visible:
             return
 
-        # === 应用动画 ===
+        text, size = self.layout(image.size, time)
         anim = self.apply_animations(time)
-
-        # 计算最终位置
-        draw_x = self.x
-        draw_y = self.y + anim["y_offset"]
-
-        # 计算最终颜色
-        if anim["color"] is not None:
-            final_color = anim["color"]
-        else:
-            final_color = _resolve_color(self.color)
-
-        # 计算最终缩放
-        effective_scale = max(1, int(anim["scale"]))
+        color = anim["color"] or _resolve_color(self.color)
 
         # 轮廓颜色 (默认为主颜色的暗色版本)
         if self.outline_color is not None:
-            outline_rgb = _resolve_color(self.outline_color)
+            outline = _resolve_color(self.outline_color)
         else:
-            outline_rgb = tuple(max(0, c // 3) for c in final_color)
+            outline = tuple(c // 3 for c in color)
 
-        # === 尝试使用 lib.kaomoji ===
-        try:
-            from lib.kaomoji import draw_kaomoji, pick_kaomoji
-
-            # 只选一次，否则动画每帧换脸 - Pick once, or animations change face every frame
-            if self.art is None:
-                self.art = pick_kaomoji(self.mood)
-
-            draw = ImageDraw.Draw(image)
-            draw_kaomoji(
-                draw,
-                int(draw_x),
-                int(draw_y),
-                self.mood,
-                final_color,
-                outline_rgb,
-                size=effective_scale,
-                art=self.art,
-            )
-        except ImportError:
-            # 回退: 使用简单文字绘制
-            _draw_kaomoji_fallback(
-                image,
-                int(draw_x),
-                int(draw_y),
-                self.mood,
-                final_color,
-                outline_rgb,
-                effective_scale,
-            )
+        draw_text(
+            image,
+            self.x,
+            self.y + anim["y_offset"],
+            text,
+            size,
+            color,
+            outline_color=outline,
+            align="left",
+            margin=self.margin,
+        )
 
 
 # === 批量渲染 (Batch Rendering) ===
@@ -540,7 +535,7 @@ def render_to_image(sprites, width=1080, height=1080, time=0.0, bg_color=(0, 0, 
     示例::
 
         sprites = [
-            TextSprite('HELLO', x=100, y=100, color='#ff0000'),
+            TextSprite('HELLO', x=540, y=100, color='#ff0000'),
             KaomojiSprite('bull', x=200, y=200, color='#00ff00'),
         ]
         img = render_to_image(sprites, width=1080, height=1080, time=1.5)
@@ -552,123 +547,3 @@ def render_to_image(sprites, width=1080, height=1080, time=0.0, bg_color=(0, 0, 
         sprite.render(image, time=time)
 
     return image
-
-
-# === 内部绘制函数 (Internal Drawing Functions) ===
-
-
-def _draw_glow_text(draw, x, y, text, color, glow_color, size=1):
-    """
-    发光文字效果 (内联版本)
-
-    与 viz.lib.effects.draw_glow_text 相同的算法，
-    内联以避免对 lib 模块的强依赖。
-
-    参数:
-        draw: PIL ImageDraw 对象
-        x: X 坐标
-        y: Y 坐标
-        text: 文字字符串
-        color: 主颜色 (RGB 元组)
-        glow_color: 发光颜色 (RGB 元组)
-        size: 发光强度 (默认 1)
-    """
-    # 尝试使用 lib.effects 中的实现
-    try:
-        from lib.effects import draw_glow_text as _lib_glow
-
-        _lib_glow(draw, x, y, text, color, glow_color, size=size)
-        return
-    except ImportError:
-        pass
-
-    # 回退: 内联发光算法
-    # 外发光 (多层偏移)
-    for offset in range(size + 3, 0, -1):
-        for dx in [-offset, 0, offset]:
-            for dy in [-offset, 0, offset]:
-                if dx != 0 or dy != 0:
-                    draw.text((x + dx, y + dy), text, fill=glow_color)
-
-    # 主体文字 (加粗)
-    for dx in range(size):
-        for dy in range(size):
-            draw.text((x + dx, y + dy), text, fill=color)
-
-
-def _draw_kaomoji_fallback(image, x, y, mood, color, outline_color, scale):
-    """
-    颜文字回退绘制 (不依赖 lib.kaomoji)
-
-    当 lib.kaomoji 不可用时，使用内置的简单颜文字绘制。
-
-    参数:
-        image: PIL Image 对象
-        x: X 坐标
-        y: Y 坐标
-        mood: 情绪类型
-        color: 主颜色 (RGB 元组)
-        outline_color: 轮廓颜色 (RGB 元组)
-        scale: 缩放大小
-    """
-    # 简单颜文字映射 — 每个情绪分类一个代表性 fallback
-    FALLBACK_KAOMOJI = {
-        # 正面
-        "bull": "(^o^)",
-        "happy": "(◠‿◠)",
-        "euphoria": "\\(≧▽≦)/",
-        "excitement": "(*^_^*)",
-        "love": "(♡˙︶˙♡)",
-        "proud": "(•̀ᴗ•́)و",
-        "relaxed": "(´ー`)",
-        # 负面
-        "bear": "(;_;)",
-        "sad": "(ಥ_ಥ)",
-        "angry": "(╬ Ò﹏Ó)",
-        "anxiety": "(´；ω；`)",
-        "fear": "Σ(°△°|||)",
-        "panic": "(×_×;）",
-        "disappointed": "(ー_ー)!!",
-        "lonely": "(◞‸◟)",
-        # 中性
-        "neutral": "(._.) ",
-        "confused": "(？_？)",
-        "surprised": "Σ(ﾟДﾟ)",
-        "sleepy": "(=_=) zzZ",
-        "thinking": "(˘_˘ )",
-        "embarrassed": "(〃▽〃)",
-        "bored": "(￢_￢)",
-    }
-
-    text = FALLBACK_KAOMOJI.get(mood, FALLBACK_KAOMOJI.get("neutral", "(._.) "))
-    draw = ImageDraw.Draw(image)
-
-    # 轮廓
-    for dx in [-2, -1, 0, 1, 2]:
-        for dy in [-2, -1, 0, 1, 2]:
-            if dx != 0 or dy != 0:
-                draw.text(
-                    (x + dx * scale, y + dy * scale),
-                    text,
-                    fill=outline_color,
-                )
-
-    # 主体
-    for i in range(scale):
-        draw.text((x + i, y + i), text, fill=color)
-
-
-# === 导出 ===
-
-__all__ = [
-    # Animation functions
-    "breathing",
-    "floating",
-    "color_cycle",
-    # Sprite classes
-    "Sprite",
-    "TextSprite",
-    "KaomojiSprite",
-    # Rendering
-    "render_to_image",
-]

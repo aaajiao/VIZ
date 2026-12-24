@@ -5,8 +5,8 @@
 通过 ValueNoise 生成有机分布的初始种子，追踪细胞存活年龄以映射颜色。
 
 算法:
-    1. 使用 ValueNoise 生成初始种子模式
-    2. 每帧按 B3/S23 规则推进若干代:
+    1. 随机撒下初始细胞，疏密由 ValueNoise 决定
+    2. 先推进两秒的代数，之后按时间推进，每代使用 B3/S23 规则:
        - 死亡细胞恰好有 3 个邻居时复活
        - 存活细胞有 2 或 3 个邻居时存活，否则死亡
     3. 存活细胞年龄递增，死亡细胞年龄归零
@@ -27,14 +27,14 @@
     cell = gol.main(80, 80, ctx, state)
 """
 
-import math
+import random
 from typing import Any
 
 from procedural.types import Context, Cell, Buffer
 from procedural.core.mathx import clamp
 from procedural.core.noise import ValueNoise
 from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
-from .base import BaseEffect
+from .base import BaseEffect, StepClock
 
 __all__ = ["GameOfLifeEffect"]
 
@@ -54,16 +54,21 @@ class GameOfLifeEffect(BaseEffect):
     def __init__(self):
         self._grid = None
         self._age = None
-        self._initialized = False
-        self._last_time = 0.0
-        self._gen_accum = 0.0
+        self._clock = StepClock()
 
     def _init_state(self, ctx: Context) -> None:
-        """使用 ValueNoise 初始化网格 - Initialize grid with ValueNoise"""
+        """
+        初始化网格 - Scatter the first cells, denser where the noise is high
+
+        成片的实心色块一代就会因拥挤死光，所以细胞是随机撒的，噪声只决定疏密。
+        Solid blobs die of overcrowding within a generation, so cells are scattered
+        at random and the noise only sets how densely.
+        """
         w, h = ctx.width, ctx.height
         density = ctx.params.get("density", 0.4)
         noise = ValueNoise(seed=ctx.seed)
         noise_scale = 0.08
+        rng = random.Random(f"{ctx.seed}:life")
 
         self._grid = []
         self._age = []
@@ -72,52 +77,32 @@ class GameOfLifeEffect(BaseEffect):
             age_row = []
             for x in range(w):
                 val = noise(x * noise_scale, y * noise_scale)
-                alive = 1 if val < density else 0
+                alive = 1 if rng.random() < density * (0.4 + 1.2 * val) else 0
                 row.append(alive)
                 age_row.append(1 if alive else 0)
             self._grid.append(row)
             self._age.append(age_row)
 
-        self._last_time = ctx.time
-
-    def _count_neighbors(self, x: int, y: int, w: int, h: int, wrap: bool) -> int:
-        """计算邻居数量 - Count live neighbors"""
-        count = 0
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dx == 0 and dy == 0:
-                    continue
-                nx, ny = x + dx, y + dy
-                if wrap:
-                    nx = nx % w
-                    ny = ny % h
-                elif nx < 0 or nx >= w or ny < 0 or ny >= h:
-                    continue
-                count += self._grid[ny][nx]
-        return count
-
     def _step(self, w: int, h: int, wrap: bool) -> None:
         """推进一代 - Advance one generation"""
+        grid = self._grid
+        empty = [0] * w
         new_grid = []
         new_age = []
         for y in range(h):
-            row = []
-            age_row = []
-            for x in range(w):
-                neighbors = self._count_neighbors(x, y, w, h, wrap)
-                alive = self._grid[y][x]
-                if alive:
-                    survives = 1 if neighbors in (2, 3) else 0
-                else:
-                    survives = 1 if neighbors == 3 else 0
-
-                if survives:
-                    age_row.append(self._age[y][x] + 1)
-                else:
-                    age_row.append(0)
-                row.append(survives)
-            new_grid.append(row)
-            new_age.append(age_row)
+            above = grid[y - 1] if wrap or y > 0 else empty
+            row = grid[y]
+            below = grid[(y + 1) % h] if wrap or y < h - 1 else empty
+            # 每列三格之和，再横向相加就是九宫格 - Column sums, added sideways, give the 3x3 block
+            columns = [a + b + c for a, b, c in zip(above, row, below)]
+            left = [columns[-1] if wrap else 0, *columns[:-1]]
+            right = [*columns[1:], columns[0] if wrap else 0]
+            alive = [
+                1 if block == 3 or (block == 4 and cell) else 0
+                for block, cell in zip(map(sum, zip(left, columns, right)), row)
+            ]
+            new_grid.append(alive)
+            new_age.append([a + 1 if now else 0 for now, a in zip(alive, self._age[y])])
         self._grid = new_grid
         self._age = new_age
 
@@ -137,21 +122,15 @@ class GameOfLifeEffect(BaseEffect):
         warmth = ctx.params.get("warmth", None)
         saturation = ctx.params.get("saturation", None)
 
-        if not self._initialized:
-            self._init_state(ctx)
-            self._initialized = True
-
-        # Calculate generations to advance this frame
-        dt = ctx.time - self._last_time
-        if dt < 0:
-            dt = 0.0
-        self._last_time = ctx.time
-        self._gen_accum += dt * speed
-        steps = int(self._gen_accum)
-        self._gen_accum -= steps
-
         w, h = ctx.width, ctx.height
-        for _ in range(min(steps, 10)):
+        steps = self._clock.advance(ctx.time, speed)
+        if self._grid is None:
+            self._init_state(ctx)
+            # 初始噪声只是一片色块，先跑两秒，静态图也能看到演化后的图案
+            # The starting noise is only blobs. Two seconds of play first, so that
+            # a still image shows the patterns the rules make
+            steps = min(30, round(speed * 2))
+        for _ in range(steps):
             self._step(w, h, wrap)
 
         return {
@@ -183,8 +162,8 @@ class GameOfLifeEffect(BaseEffect):
 
         if alive:
             # Age-based brightness: older cells are brighter
-            age_val = clamp(cell_age / 30.0, 0.0, 1.0)
-            value = 0.4 + 0.6 * age_val
+            age_val = clamp(cell_age / 20.0, 0.0, 1.0)
+            value = 0.5 + 0.5 * age_val
             char_idx = int(clamp(value * 9, 0, 9))
 
             color = resolve_color(

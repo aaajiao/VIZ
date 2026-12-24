@@ -57,7 +57,7 @@ Run `viz capabilities --format json` for the complete list of all 37 charset def
 
 ## 2. 密度梯度（GRADIENTS）
 
-从空/稀疏到密/实的字符序列，用于 `char_at_value()` 映射。共 73 种梯度（含 default 别名），覆盖 450+ 个 Unicode 字符。
+从空/稀疏到密/实的字符序列，用于 `char_at_value()` 映射。字符按随包字体里的实际墨量排序，所以值越大画面越亮。共 73 种梯度（含 default 别名），覆盖 450+ 个 Unicode 字符。
 
 ### char_idx 到字符的映射
 
@@ -74,11 +74,11 @@ char = gradient[int(value * (len(gradient) - 1))]
 
 | 类别 | 数量 | 示例名称 | 示例梯度 |
 |---|---|---|---|
-| 经典 ASCII | 5 | `classic` | ` .:-=+*#%@` |
+| 经典 ASCII | 5 | `classic` | ` .-:=+*%#@` |
 | 方块填充 | 8 | `blocks` | ` ░▒▓█` |
-| Box-Drawing | 20 | `box_density` | ` ·┄─┈━░▒▓█` |
+| Box-Drawing | 20 | `box_density` | ` ·┈┄─━░▒▓█` |
 | 几何/点阵 | 14 | `braille_density` | ` ⠁⠃⠇⡇⣇⣧⣷⣿` |
-| 文字/排版 | 15 | `punctuation` | ` .,;:?!@#%&*█` |
+| 文字/排版 | 15 | `punctuation` | ` .',:";¡!¿?*%‰&#@█` |
 | 混合表现力 | 5 | `cyber` | ` ·-=≡░▒▓█` |
 
 Run `viz capabilities --format json` for the complete list of 73 gradients and all charset/border set definitions.

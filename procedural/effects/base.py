@@ -19,7 +19,38 @@ from procedural.types import Context, Cell, Buffer
 
 __all__ = [
     "BaseEffect",
+    "StepClock",
 ]
+
+
+class StepClock:
+    """
+    模拟步数时钟 - Turns elapsed time into simulation steps
+
+    模拟类效果按时间推进而不是按帧推进，这样速度与 fps 无关，时间 0 也总是同一个画面。
+    Simulations advance by time, not by frame, so their speed does not depend on
+    the fps and time 0 is always the same picture.
+    """
+
+    def __init__(self):
+        self._last = None
+        self._due = 0.0
+
+    def advance(self, time, rate, limit=60):
+        """
+        距离上一帧该走几步 - Steps to run since the previous frame
+
+        Args:
+            time: 当前时间 (秒)
+            rate: 每秒步数
+            limit: 一帧最多几步，时间跳得再远也不会卡住
+        """
+        elapsed = 0.0 if self._last is None else max(0.0, time - self._last)
+        self._last = time
+        self._due += elapsed * rate
+        steps = int(self._due + 1e-6)
+        self._due -= steps
+        return min(steps, limit)
 
 
 class BaseEffect:

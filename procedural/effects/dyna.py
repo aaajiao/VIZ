@@ -6,8 +6,8 @@
 
 算法:
     1. N 个吸引子各有位置 (x, y) 和速度 (vx, vy)
-    2. 每帧更新吸引子位置（弹跳或环绕）
-    3. 每像素: 计算到各吸引子距离，叠加 sin(distance * frequency * TAU)
+    2. 按时间更新吸引子位置（弹跳或环绕）
+    3. 每像素: 计算到各吸引子距离，叠加 sin(distance * frequency * 6 * TAU / 短边)
     4. 归一化后映射到字符和颜色
 
 用法/Usage::
@@ -35,6 +35,9 @@ from .base import BaseEffect
 
 __all__ = ["DynaEffect"]
 
+# frequency = 1 时画面短边上的波数 - Waves across the short side when frequency is 1
+_WAVES = 6.0
+
 
 class DynaEffect(BaseEffect):
     """
@@ -44,14 +47,14 @@ class DynaEffect(BaseEffect):
 
     参数 (从 ctx.params 读取):
         attractor_count: 吸引子数量 (默认 4, 范围 2-8)
-        frequency: 波频率 (默认 0.5, 范围 0.1-2.0)
+        frequency: 波频率，1.0 表示画面短边上有 6 个波 (默认 0.5, 范围 0.1-2.0)
         speed: 吸引子移动速度 (默认 1.0)
         bounce: 弹跳或环绕 (默认 True)
     """
 
     def __init__(self):
         self._attractors = None
-        self._initialized = False
+        self._last_time = 0.0
 
     def _init_state(self, ctx: Context) -> None:
         """初始化吸引子 - Initialize attractors"""
@@ -70,27 +73,24 @@ class DynaEffect(BaseEffect):
     def _update_attractors(self, ctx: Context, speed: float, bounce: bool) -> None:
         """更新吸引子位置 - Update attractor positions"""
         w, h = ctx.width, ctx.height
+        # speed=1 时每秒最多走画面短边的 1/10，与 fps 和分辨率无关
+        # At speed 1 an attractor covers up to a tenth of the short side per second,
+        # whatever the fps and the resolution
+        step = speed * max(0.0, ctx.time - self._last_time) * min(w, h) * 0.1
+        self._last_time = ctx.time
 
         for att in self._attractors:
-            att[0] += att[2] * speed
-            att[1] += att[3] * speed
-
-            if bounce:
-                if att[0] < 0:
-                    att[0] = -att[0]
-                    att[2] = -att[2]
-                elif att[0] >= w:
-                    att[0] = 2 * w - att[0] - 1
-                    att[2] = -att[2]
-                if att[1] < 0:
-                    att[1] = -att[1]
-                    att[3] = -att[3]
-                elif att[1] >= h:
-                    att[1] = 2 * h - att[1] - 1
-                    att[3] = -att[3]
-            else:
-                att[0] = att[0] % w
-                att[1] = att[1] % h
+            for axis, size in ((0, w), (1, h)):
+                pos = att[axis] + att[axis + 2] * step
+                if not bounce:
+                    att[axis] = pos % size
+                    continue
+                # 折回：走多远都留在画布内 - Fold back, however far it went
+                pos %= 2 * size
+                if pos > size:
+                    pos = 2 * size - pos
+                    att[axis + 2] = -att[axis + 2]
+                att[axis] = pos
 
     def pre(self, ctx: Context, buffer: Buffer) -> dict[str, Any]:
         """
@@ -109,9 +109,9 @@ class DynaEffect(BaseEffect):
         warmth = ctx.params.get("warmth", None)
         saturation = ctx.params.get("saturation", None)
 
-        if not self._initialized:
+        if self._attractors is None:
             self._init_state(ctx)
-            self._initialized = True
+            self._last_time = ctx.time
 
         self._update_attractors(ctx, speed, bounce)
 
@@ -139,13 +139,15 @@ class DynaEffect(BaseEffect):
         attractors = state["attractors"]
         frequency = state["frequency"]
 
+        wave_number = frequency * _WAVES * TAU / min(ctx.width, ctx.height)
+
         # Sum sine waves from each attractor
         total = 0.0
         for att in attractors:
             dx = x - att[0]
             dy = y - att[1]
             dist = math.sqrt(dx * dx + dy * dy)
-            total += math.sin(dist * frequency * TAU / ctx.width)
+            total += math.sin(dist * wave_number)
 
         # Normalize: divide by count, map from [-1,1] to [0,1]
         n = len(attractors)

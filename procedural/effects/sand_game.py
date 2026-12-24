@@ -5,7 +5,8 @@
 粒子从顶部随机生成，向下掉落并在底部或其他粒子上堆积。
 
 算法:
-    1. 每帧在顶部随机生成新粒子
+    0. 开始时底部已有起伏的沙堆，空中有正在下落的沙粒
+    1. 每步在顶部随机生成新粒子 (每秒 15 步)
     2. 物理更新（从底部向上扫描）:
        - 下方为空 → 直接下落
        - 下方被占 → 尝试左下或右下滑落
@@ -27,15 +28,18 @@
     cell = sand.main(80, 80, ctx, state)
 """
 
-import math
+import random
 from typing import Any
 
 from procedural.types import Context, Cell, Buffer
 from procedural.core.mathx import clamp
+from procedural.core.noise import ValueNoise
 from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
-from .base import BaseEffect
+from .base import BaseEffect, StepClock
 
 __all__ = ["SandGameEffect"]
+
+_STEPS_PER_SECOND = 15
 
 # Color palettes per particle type
 _SAND_COLORS = [
@@ -55,36 +59,83 @@ class SandGameEffect(BaseEffect):
     粒子下落与堆积模拟，支持多种粒子类型。
 
     参数 (从 ctx.params 读取):
-        spawn_rate: 每行每帧生成粒子概率 (默认 0.3, 范围 0.1-0.8)
-        gravity_speed: 每帧物理更新步数 (默认 2)
+        spawn_rate: 每步顶部每格生成粒子的概率 (默认 0.3, 范围 0.1-0.8)
+        gravity_speed: 每步下落的格数 (默认 2)
         particle_types: 颜色类型数量 (默认 2, 范围 1-3)
     """
 
     def __init__(self):
         self._grid = None
-        self._initialized = False
 
-    def _init_state(self, ctx: Context) -> None:
-        """初始化空网格 - Initialize empty grid"""
+    def _init_state(
+        self, ctx: Context, spawn_rate: float, gravity_speed: int, particle_types: int
+    ) -> None:
+        """
+        铺好沙堆和正在下落的沙粒 - Start with dunes at the bottom and grains in the air
+
+        静态图只渲染时间 0，从空网格开始就什么也看不到。
+        A still image only shows time 0, and an empty grid would show nothing.
+        """
         w, h = ctx.width, ctx.height
-        self._grid = [[0] * w for _ in range(h)]
+        # 自己的随机流：ctx.rng 每帧都从头开始，沙粒会永远落在同几列
+        # Its own stream: ctx.rng restarts every frame, and grains would fall in the same columns
+        self._rng = rng = random.Random(f"{ctx.seed}:sand")
+        self._clock = StepClock()
+
+        noise = ValueNoise(seed=ctx.seed)
+        # 出沙越多堆得越高 - The more sand falls, the higher the dunes
+        fill = 0.25 + 0.4 * clamp(spawn_rate, 0.0, 1.0)
+        dunes = [
+            h - int(h * fill * (0.3 + 1.2 * noise(x / w * 4.0, 0.5))) for x in range(w)
+        ]
+        falling = spawn_rate / max(1, gravity_speed)
+        self._grid = [
+            [
+                rng.randint(1, particle_types)
+                if y >= dunes[x] or rng.random() < falling
+                else 0
+                for x in range(w)
+            ]
+            for y in range(h)
+        ]
+        # 走几步，让陡坡塌下来 - A few steps let the steep slopes slide
+        for _ in range(6):
+            self._physics_step(ctx)
 
     def _spawn_particles(self, ctx: Context, spawn_rate: float, particle_types: int) -> None:
-        """在顶部生成粒子 - Spawn particles at top row"""
-        w = ctx.width
-        rng = ctx.rng
-        for x in range(w):
-            if rng.random() < spawn_rate:
-                if self._grid[0][x] == 0:
-                    self._grid[0][x] = rng.randint(1, particle_types)
+        """
+        在顶部生成粒子，底部漏掉同样多 - Spawn grains at the top, drain as many at the bottom
+
+        不漏的话，沙堆会填满整个画面然后静止。
+        Without the drain the sand fills the picture and then stops moving.
+        """
+        rng = self._rng
+        grid = self._grid
+        spawned = 0
+        for x in range(ctx.width):
+            if rng.random() < spawn_rate and grid[0][x] == 0:
+                grid[0][x] = rng.randint(1, particle_types)
+                spawned += 1
+
+        # 漏沙时整列下沉一格，沙堆里不会留洞 - The whole column sinks, so the pile keeps no holes
+        piled = [x for x in range(ctx.width) if grid[-1][x] and grid[-2][x]]
+        for x in rng.sample(piled, min(spawned, len(piled))):
+            y = ctx.height - 1
+            while y > 0 and grid[y][x]:
+                grid[y][x] = grid[y - 1][x]
+                y -= 1
+            grid[y][x] = 0
 
     def _physics_step(self, ctx: Context) -> None:
         """物理更新（从底向上扫描）- Physics update bottom-to-top"""
         w, h = ctx.width, ctx.height
-        rng = ctx.rng
+        rng = self._rng
 
         # Scan bottom-to-top, randomize horizontal order
         for y in range(h - 2, -1, -1):
+            # 空行和下面全满的行没有可动的沙 - Nothing moves in an empty row or above a full one
+            if not any(self._grid[y]) or all(self._grid[y + 1]):
+                continue
             # Randomize x scan order to avoid directional bias
             xs = list(range(w))
             rng.shuffle(xs)
@@ -105,14 +156,12 @@ class SandGameEffect(BaseEffect):
                     else:
                         dirs = [(1, 1), (-1, 1)]
 
-                    moved = False
                     for dx, dy in dirs:
                         nx = x + dx
                         ny = y + dy
                         if 0 <= nx < w and ny < h and self._grid[ny][nx] == 0:
                             self._grid[ny][nx] = particle
                             self._grid[y][x] = 0
-                            moved = True
                             break
 
     def pre(self, ctx: Context, buffer: Buffer) -> dict[str, Any]:
@@ -132,16 +181,16 @@ class SandGameEffect(BaseEffect):
         warmth = ctx.params.get("warmth", None)
         saturation = ctx.params.get("saturation", None)
 
-        if not self._initialized:
-            self._init_state(ctx)
-            self._initialized = True
+        if self._grid is None:
+            self._init_state(ctx, spawn_rate, gravity_speed, particle_types)
 
-        # Spawn new particles
-        self._spawn_particles(ctx, spawn_rate, particle_types)
-
-        # Physics steps
-        for _ in range(gravity_speed):
-            self._physics_step(ctx)
+        # 每走一格就撒一点沙，否则同一批沙粒会排成横条
+        # Sow a little on every row the sand falls, or each batch would show as a stripe
+        moves = max(1, gravity_speed)
+        for _ in range(self._clock.advance(ctx.time, _STEPS_PER_SECOND) * moves):
+            self._spawn_particles(ctx, spawn_rate / moves, particle_types)
+            if gravity_speed:
+                self._physics_step(ctx)
 
         return {
             "grid": self._grid,

@@ -19,7 +19,7 @@
 
     1. 定义 def deco_xxx(ctx: DecoContext) -> list[TextSprite]: ...
     2. 注册到 DECO_BUILDERS["xxx"] = deco_xxx
-    3. 在 grammar.py 的 _DECORATION_OPTIONS 中添加 "xxx"
+    3. 在 grammar.py 的 _choose_decoration_style() 中添加 "xxx"
 
 用法::
 
@@ -61,6 +61,26 @@ class DecoContext:
     height: int
     rng: random.Random
     margin: int = 40
+    font_size: int = 32
+
+    def sprite(
+        self,
+        text: str,
+        x: float,
+        y: float,
+        color: tuple[int, ...] | None = None,
+        animations: list[dict[str, Any]] | None = None,
+    ) -> TextSprite:
+        """一个装饰字符，中心在 (x, y) - One decoration centred on (x, y)"""
+        return TextSprite(
+            text=text,
+            x=x,
+            y=y,
+            color=color or self.color,
+            font_size=self.font_size,
+            margin=0,
+            animations=animations,
+        )
 
     @property
     def chars(self) -> list[str]:
@@ -93,30 +113,22 @@ def deco_corners(ctx: DecoContext) -> list[TextSprite]:
 
     在画面四个角落放置装饰字符，带呼吸动画。
     """
-    decos: list[TextSprite] = []
     m = ctx.margin
-
     positions = [
         (m, m),
         (ctx.w - m, m),
         (m, ctx.h - m),
         (ctx.w - m, ctx.h - m),
     ]
-
-    for i, (x, y) in enumerate(positions):
-        ch = ctx.chars[i % len(ctx.chars)]
-        decos.append(
-            TextSprite(
-                text=ch,
-                x=x,
-                y=y,
-                color=ctx.color,
-                scale=1.0,
-                animations=[{"type": "breathing", "amp": 0.02, "speed": 0.5}],
-            )
+    return [
+        ctx.sprite(
+            ctx.chars[i % len(ctx.chars)],
+            x,
+            y,
+            animations=[{"type": "breathing", "amp": 0.02, "speed": 0.5}],
         )
-
-    return decos
+        for i, (x, y) in enumerate(positions)
+    ]
 
 
 def deco_edges(ctx: DecoContext) -> list[TextSprite]:
@@ -133,22 +145,14 @@ def deco_edges(ctx: DecoContext) -> list[TextSprite]:
         for j in range(3):
             t = (j + 1) / 4
             if i == 0:
-                x, y = int(t * ctx.w), m
+                x, y = t * ctx.w, m
             elif i == 1:
-                x, y = int(t * ctx.w), ctx.h - m
+                x, y = t * ctx.w, ctx.h - m
             elif i == 2:
-                x, y = m, int(t * ctx.h)
+                x, y = m, t * ctx.h
             else:
-                x, y = ctx.w - m, int(t * ctx.h)
-            decos.append(
-                TextSprite(
-                    text=ch,
-                    x=x,
-                    y=y,
-                    color=ctx.color,
-                    scale=1.0,
-                )
-            )
+                x, y = ctx.w - m, t * ctx.h
+            decos.append(ctx.sprite(ch, x, y))
 
     return decos
 
@@ -159,33 +163,24 @@ def deco_scattered(ctx: DecoContext) -> list[TextSprite]:
 
     在画面随机位置散布装饰字符，带浮动动画。
     """
-    decos: list[TextSprite] = []
     m = ctx.margin
-    count = ctx.rng.randint(8, 16)
-
-    for _ in range(count):
-        ch = ctx.rng.choice(ctx.chars)
-        x = ctx.rng.randint(m, ctx.w - m)
-        y = ctx.rng.randint(m, ctx.h - m)
-        decos.append(
-            TextSprite(
-                text=ch,
-                x=x,
-                y=y,
-                color=ctx.color,
-                scale=1.0,
-                animations=[
-                    {
-                        "type": "floating",
-                        "amp": ctx.rng.uniform(1, 4),
-                        "speed": ctx.rng.uniform(0.3, 1.0),
-                        "phase": ctx.rng.uniform(0, 6.28),
-                    }
-                ],
-            )
+    rng = ctx.rng
+    return [
+        ctx.sprite(
+            rng.choice(ctx.chars),
+            rng.uniform(m, ctx.w - m),
+            rng.uniform(m, ctx.h - m),
+            animations=[
+                {
+                    "type": "floating",
+                    "amp": rng.uniform(1, 4) * ctx.font_size / 32,
+                    "speed": rng.uniform(0.3, 1.0),
+                    "phase": rng.uniform(0, 6.28),
+                }
+            ],
         )
-
-    return decos
+        for _ in range(rng.randint(8, 16))
+    ]
 
 
 def deco_minimal(ctx: DecoContext) -> list[TextSprite]:
@@ -196,117 +191,90 @@ def deco_minimal(ctx: DecoContext) -> list[TextSprite]:
     """
     m = ctx.margin
     return [
-        TextSprite(
-            text=ctx.chars[0],
-            x=m,
-            y=m,
-            color=ctx.color,
-            scale=1.0,
-        ),
-        TextSprite(
-            text=ctx.chars[-1],
-            x=ctx.w - m,
-            y=ctx.h - m,
-            color=ctx.color,
-            scale=1.0,
-        ),
+        ctx.sprite(ctx.chars[0], m, m),
+        ctx.sprite(ctx.chars[-1], ctx.w - m, ctx.h - m),
     ]
+
+
+# 每段虚线占间隔的比例 - Share of each interval that a dash covers
+_DASH = 0.6
+
+
+def _h_line(ctx: DecoContext, ch: str, x: float, y: float, length: float) -> TextSprite:
+    """一段横线：半宽字符首尾相接 - A horizontal run of half-width glyphs"""
+    return ctx.sprite(ch * max(1, round(length / (ctx.font_size / 2))), x, y)
+
+
+def _v_line(
+    ctx: DecoContext, ch: str, x: float, y: float, length: float
+) -> list[TextSprite]:
+    """一段竖线：每个字符高一个字号 - A vertical run, one glyph per font size"""
+    count = max(1, round(length / ctx.font_size))
+    top = y - (count - 1) / 2 * ctx.font_size
+    return [ctx.sprite(ch, x, top + i * ctx.font_size) for i in range(count)]
 
 
 def deco_frame(ctx: DecoContext) -> list[TextSprite]:
     """
     边框装饰 - Box-drawing frame
 
-    使用 box-drawing 字符绘制矩形边框，根据 energy 选择粗细。
+    使用 box-drawing 字符绘制虚线矩形边框，根据色温选择粗细。
     """
     from lib.box_chars import get_border_set
 
     decos: list[TextSprite] = []
-    inset = ctx.margin
-    color = ctx.color
+    m = ctx.margin
     rng = ctx.rng
+    left, right, top, bottom = m, ctx.w - m, m, ctx.h - m
 
-    energy = ctx.spec.warmth
-    if energy > 0.6:
+    warmth = ctx.spec.warmth
+    if warmth > 0.6:
         bs = get_border_set("heavy")
-    elif energy > 0.3:
+    elif warmth > 0.3:
         bs = get_border_set(rng.choice(["light", "round"]))
     else:
         bs = get_border_set(rng.choice(["dash_light", "round"]))
 
-    corner_anim = [{"type": "breathing", "amp": 0.02, "speed": 0.4}]
-    decos.extend(
-        [
-            TextSprite(
-                text=bs["tl"],
-                x=inset,
-                y=inset,
-                color=color,
-                scale=1.0,
-                animations=corner_anim,
-            ),
-            TextSprite(
-                text=bs["tr"],
-                x=ctx.w - inset,
-                y=inset,
-                color=color,
-                scale=1.0,
-                animations=corner_anim,
-            ),
-            TextSprite(
-                text=bs["bl"],
-                x=inset,
-                y=ctx.h - inset,
-                color=color,
-                scale=1.0,
-                animations=corner_anim,
-            ),
-            TextSprite(
-                text=bs["br"],
-                x=ctx.w - inset,
-                y=ctx.h - inset,
-                color=color,
-                scale=1.0,
-                animations=corner_anim,
-            ),
-        ]
-    )
+    for ch, x, y in (
+        (bs["tl"], left, top),
+        (bs["tr"], right, top),
+        (bs["bl"], left, bottom),
+        (bs["br"], right, bottom),
+    ):
+        decos.append(
+            ctx.sprite(
+                ch, x, y, animations=[{"type": "breathing", "amp": 0.02, "speed": 0.4}]
+            )
+        )
 
     h_count = rng.randint(5, 12)
+    h_step = (right - left) / (h_count + 1)
     for i in range(h_count):
-        t = (i + 1) / (h_count + 1)
-        px = int(inset + t * (ctx.w - 2 * inset))
-        decos.append(TextSprite(text=bs["h"], x=px, y=inset, color=color, scale=1.0))
-        decos.append(
-            TextSprite(text=bs["h"], x=px, y=ctx.h - inset, color=color, scale=1.0)
-        )
+        x = left + (i + 1) * h_step
+        for y in (top, bottom):
+            decos.append(_h_line(ctx, bs["h"], x, y, h_step * _DASH))
 
     v_count = rng.randint(4, 10)
+    v_step = (bottom - top) / (v_count + 1)
     for i in range(v_count):
-        t = (i + 1) / (v_count + 1)
-        py = int(inset + t * (ctx.h - 2 * inset))
-        decos.append(TextSprite(text=bs["v"], x=inset, y=py, color=color, scale=1.0))
-        decos.append(
-            TextSprite(text=bs["v"], x=ctx.w - inset, y=py, color=color, scale=1.0)
-        )
+        y = top + (i + 1) * v_step
+        for x in (left, right):
+            decos.extend(_v_line(ctx, bs["v"], x, y, v_step * _DASH))
 
     if rng.random() < 0.5:
         for _ in range(rng.randint(1, 3)):
-            side = rng.randint(0, 3)
             t = rng.uniform(0.2, 0.8)
-            if side == 0:
-                px, py = int(inset + t * (ctx.w - 2 * inset)), inset
-                ch = bs["tt"]
-            elif side == 1:
-                px, py = int(inset + t * (ctx.w - 2 * inset)), ctx.h - inset
-                ch = bs["bt"]
-            elif side == 2:
-                px, py = inset, int(inset + t * (ctx.h - 2 * inset))
-                ch = bs["lt"]
-            else:
-                px, py = ctx.w - inset, int(inset + t * (ctx.h - 2 * inset))
-                ch = bs["rt"]
-            decos.append(TextSprite(text=ch, x=px, y=py, color=color, scale=1.0))
+            along_x = left + t * (right - left)
+            along_y = top + t * (bottom - top)
+            ch, x, y = rng.choice(
+                [
+                    (bs["tt"], along_x, top),
+                    (bs["bt"], along_x, bottom),
+                    (bs["lt"], left, along_y),
+                    (bs["rt"], right, along_y),
+                ]
+            )
+            decos.append(ctx.sprite(ch, x, y))
 
     return decos
 
@@ -322,45 +290,34 @@ def deco_grid_lines(ctx: DecoContext) -> list[TextSprite]:
     decos: list[TextSprite] = []
     m = ctx.margin
     rng = ctx.rng
-    color = ctx.color
 
     bs = get_border_set(rng.choice(["light", "heavy", "dash_light"]))
 
-    grid_cols = rng.randint(2, 5)
-    grid_rows = rng.randint(2, 5)
+    columns = rng.randint(2, 5)
+    rows = rng.randint(2, 5)
+    xs = [(c + 1) / (columns + 1) * ctx.w for c in range(columns)]
+    ys = [(r + 1) / (rows + 1) * ctx.h for r in range(rows)]
+    line_color = tuple(int(c * 0.8) for c in ctx.color)
 
-    dim_color = tuple(max(0, int(c) - 40) for c in color)
-
-    for c in range(grid_cols):
-        t = (c + 1) / (grid_cols + 1)
-        px = int(t * ctx.w)
+    for x in xs:
         for _ in range(rng.randint(3, 8)):
-            py = rng.randint(m, ctx.h - m)
-            decos.append(
-                TextSprite(text=bs["v"], x=px, y=py, color=dim_color, scale=1.0)
-            )
+            decos.append(ctx.sprite(bs["v"], x, rng.uniform(m, ctx.h - m), line_color))
 
-    for r in range(grid_rows):
-        t = (r + 1) / (grid_rows + 1)
-        py = int(t * ctx.h)
+    for y in ys:
         for _ in range(rng.randint(3, 8)):
-            px = rng.randint(m, ctx.w - m)
-            decos.append(
-                TextSprite(text=bs["h"], x=px, y=py, color=dim_color, scale=1.0)
-            )
+            # 横线字符只有半宽，两个才和竖线一样长
+            # A horizontal glyph is half as long as a vertical one, so use two
+            x = rng.uniform(m, ctx.w - m)
+            decos.append(ctx.sprite(bs["h"] * 2, x, y, line_color))
 
-    for c in range(grid_cols):
-        for r in range(grid_rows):
+    for x in xs:
+        for y in ys:
             if rng.random() < 0.6:
-                px = int((c + 1) / (grid_cols + 1) * ctx.w)
-                py = int((r + 1) / (grid_rows + 1) * ctx.h)
                 decos.append(
-                    TextSprite(
-                        text=bs["cross"],
-                        x=px,
-                        y=py,
-                        color=color,
-                        scale=1.0,
+                    ctx.sprite(
+                        bs["cross"],
+                        x,
+                        y,
                         animations=[{"type": "breathing", "amp": 0.03, "speed": 0.3}],
                     )
                 )
@@ -372,76 +329,47 @@ def deco_circuit(ctx: DecoContext) -> list[TextSprite]:
     """
     电路板装饰 - Circuit board style
 
-    随机生成节点和延伸的线路。
+    随机生成节点，每个节点向一个方向伸出一条走线，末端是焊点。
     """
     from lib.box_chars import get_border_set
 
     decos: list[TextSprite] = []
     m = ctx.margin
     rng = ctx.rng
-    color = ctx.color
+    cell = ctx.font_size
 
     bs = get_border_set(rng.choice(["light", "heavy"]))
+    trace_color = tuple(int(c * 0.85) for c in ctx.color)
 
-    node_count = rng.randint(4, 10)
-    trace_color = tuple(max(0, int(c) - 20) for c in color)
-    # 小画布上收窄边距，避免空区间 - Shrink the margin on small canvases
-    mx = min(m * 2, ctx.w // 4)
-    my = min(m * 2, ctx.h // 4)
-
-    for _ in range(node_count):
-        nx = rng.randint(mx, ctx.w - mx)
-        ny = rng.randint(my, ctx.h - my)
-
-        node_char = rng.choice([bs["cross"], bs["lt"], bs["rt"], bs["tt"], bs["bt"]])
+    for _ in range(rng.randint(4, 10)):
+        nx = rng.uniform(2 * m, ctx.w - 2 * m)
+        ny = rng.uniform(2 * m, ctx.h - 2 * m)
+        node = rng.choice([bs["cross"], bs["lt"], bs["rt"], bs["tt"], bs["bt"]])
         decos.append(
-            TextSprite(
-                text=node_char,
-                x=nx,
-                y=ny,
-                color=color,
-                scale=1.0,
+            ctx.sprite(
+                node,
+                nx,
+                ny,
                 animations=[{"type": "breathing", "amp": 0.02, "speed": 0.6}],
             )
         )
 
-        trace_len = rng.randint(2, 6)
-        direction = rng.choice(["h", "v"])
-        sign = 1
+        horizontal = rng.random() < 0.5
+        sign = rng.choice([-1, 1])
+        length = rng.randint(2, 6)
+        end = rng.choice(["·", "•", "◦", "○", bs["tl"], bs["tr"], bs["bl"], bs["br"]])
 
-        for t in range(1, trace_len + 1):
-            if direction == "h":
-                sign = rng.choice([-1, 1])
-                px = nx + sign * t * 20
-                py = ny
-                ch = bs["h"]
+        # 走线从节点边缘开始首尾相接；字符高一个字号、宽半个字号
+        # The trace starts at the node's edge. A glyph is one font size tall and half as wide
+        pieces = [(bs["h"] * 2 if horizontal else bs["v"], t) for t in range(1, length + 1)]
+        for text, t in [*pieces, (end, length + 1)]:
+            if horizontal:
+                offset = (t - 0.25) if text != end else (t - 0.5)
+                x, y = nx + sign * offset * cell, ny
             else:
-                sign = rng.choice([-1, 1])
-                px = nx
-                py = ny + sign * t * 20
-                ch = bs["v"]
-
-            if m < px < ctx.w - m and m < py < ctx.h - m:
-                decos.append(
-                    TextSprite(text=ch, x=px, y=py, color=trace_color, scale=1.0)
-                )
-
-        if direction == "h":
-            end_x = nx + sign * (trace_len + 1) * 20
-            end_y = ny
-        else:
-            end_x = nx
-            end_y = ny + sign * (trace_len + 1) * 20
-
-        if m < end_x < ctx.w - m and m < end_y < ctx.h - m:
-            end_char = rng.choice(
-                ["·", "•", "◦", "○", bs["tl"], bs["tr"], bs["bl"], bs["br"]]
-            )
-            decos.append(
-                TextSprite(
-                    text=end_char, x=end_x, y=end_y, color=trace_color, scale=1.0
-                )
-            )
+                x, y = nx, ny + sign * t * cell
+            if m < x < ctx.w - m and m < y < ctx.h - m:
+                decos.append(ctx.sprite(text, x, y, trace_color))
 
     return decos
 
@@ -471,6 +399,7 @@ def build_decoration_sprites(
     height: int,
     rng: random.Random,
     margin: int = 40,
+    font_size: int = 32,
 ) -> list[TextSprite]:
     """
     构建装饰精灵 - Build decoration sprites
@@ -485,6 +414,7 @@ def build_decoration_sprites(
         height: 画面高度
         rng: 随机数生成器
         margin: 边距 (默认 40)
+        font_size: 装饰字符的字号，像素 (默认 32)
 
     Returns:
         TextSprite 列表
@@ -517,6 +447,7 @@ def build_decoration_sprites(
         height=height,
         rng=rng,
         margin=margin,
+        font_size=font_size,
     )
 
     return builder(ctx)

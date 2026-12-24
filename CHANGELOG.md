@@ -28,8 +28,19 @@ All notable changes to this project are documented here.
 - Command-line values win over the JSON even when they equal the default. `blend_mode`, `overlay_mix` and an overlay given as a plain name work in JSON.
 - `vocabulary` and an explicit `timestamp` work without any other text. `vocabulary.decoration_chars` picks a decoration style that draws them.
 - An empty `transforms` or `postfx` list means none.
+- Overriding only `layout` or `decoration` leaves the faces' moods, the particles and the rest of the picture as the seed chose them.
 - The first GIF frame equals the PNG of the same seed. Switches, counts, and explicit `params` and `mask` values no longer drift during a clip.
 - `convert` gives brighter characters for brighter input on dark backgrounds. The ramp was reversed. The `bull`, `bear` and `money` sets no longer contain emoji that the font cannot draw, and overlay text shows Chinese and currency signs.
+- A line break or control character in a text field becomes a space instead of an empty box.
+- Text, faces and decorations are all drawn with the bundled font, so Chinese, currency signs and box-drawing characters no longer turn into empty boxes. Long headlines wrap and then shrink, content no longer overlaps or runs off the canvas, and `warnings` says so when there is too much of it. Your text is drawn after the blur and contrast filters with a contrast of at least 4.5 against its outline.
+- Faces are centred on their position and stay whole on the canvas, also while they float and breathe. Small faces no longer cover the central one. Breathing is smooth instead of jumping between whole sizes.
+- Sizes scale with the canvas: a 540 px preview has the layout and the blur of the 1080 px image, and portrait and landscape canvases are filled. The force-directed layout no longer pushes everything into the corners.
+- Warm colors from orange to red no longer run backwards through the whole color wheel, and the `heat` scheme has no jump. A custom `palette` colors faces and text too. `color_cycle` starts from the color of the sprite.
+- Backgrounds that came out almost black are lifted until their pattern shows. Quiet emotions are still dark.
+- Character gradients are ordered by how much ink each character has in the bundled font, so higher values are always brighter.
+- `flame`, `sand_game`, `slime_dish` and `game_of_life` fill the image from the first frame. They used to start from nothing, so still images were empty. Together with `dyna` they now run at the same speed at any frame rate.
+- `plasma` shows waves instead of a flat gradient, `dyna` shows more than a fraction of a wave, and `donut` is solid at any size and shape. Sand drains at the bottom, so `sand_game` clips keep moving instead of filling up. `donut`, `wireframe_cube` and `sdf_shapes` keep their proportions on non-square canvases.
+- `convert` turns phone photos upright and fits the caption, metrics and timestamp to the width of the image; `warnings` names what had to be cut or left out.
 - The docs and the skill list the real effect parameters, defaults, mask names and emotion values. The options they described but that never existed (`filter`, `--filter-mode`) are gone.
 
 ### Added
@@ -42,7 +53,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
-- Old seeds render differently: effects can now be `cppn`, emotion text gives other vectors, and overlays, masks and `sdf_shapes` draw what they were meant to.
+- Old seeds render differently: effects can now be `cppn`, emotion text gives other vectors, overlays, masks and `sdf_shapes` draw what they were meant to, and colors, layouts, text and the effects named above have changed.
 - License metadata now covers the bundled font and ported code: `MIT AND OFL-1.1 AND Apache-2.0`, with `THIRD_PARTY_NOTICES.md` and the licence texts in the package. VIZ's own code stays MIT.
 - The version is stored only in `viz_version.py`. The `VERSION` file is gone.
 - Releases check the tag against the version, run the full test suite, build once, and publish the same files to PyPI and GitHub with the changelog entry as release notes.

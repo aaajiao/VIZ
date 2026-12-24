@@ -41,15 +41,61 @@ from procedural.palette import value_to_color, value_to_color_continuous, resolv
 from .base import BaseEffect
 
 try:
-    from procedural.core.projection import Vec3, rotate_x, rotate_y, rotate_z, dot3, normalize3
+    from procedural.core.projection import Vec3, rotate_x, rotate_z, dot3, normalize3
 except ImportError:
-    from viz.procedural.core.projection import Vec3, rotate_x, rotate_y, rotate_z, dot3, normalize3
+    from viz.procedural.core.projection import Vec3, rotate_x, rotate_z, dot3, normalize3
 
 __all__ = ["DonutEffect"]
 
-# Torus surface sampling resolution
-THETA_STEPS = 90
-PHI_STEPS = 40
+# 观察距离：眼睛到环面中心 - Distance from the eye to the centre of the torus
+_VIEW_DISTANCE = 5.0
+
+# 每个环面最多采样几倍于画布格数的点，近处的大环面不会拖慢渲染
+# Surface samples per torus, as a multiple of the canvas cells: a cap for huge or very near ones
+_MAX_SAMPLES_PER_CELL = 16
+
+# 近处的采样点最大画成几格见方 - Largest block a near sample is drawn as, in cells
+_MAX_BLOCK = 8
+
+# 表面噪声沿大圆取这么多点，其余线性插值 - Noise samples along the ring; the rest are interpolated
+_NOISE_STEPS = 128
+
+
+def _steps_around(radius, scale):
+    """
+    一圈要采多少点，相邻两点才不超过一格 - Samples a circle needs so that neighbours are less than a cell apart
+
+    步数固定时，表面会变成稀疏的网，背面从洞里透出来。
+    With a fixed count the surface turns into a sparse mesh with the far side
+    showing through the holes.
+    """
+    # 朝向眼睛的一侧被透视放大 - Perspective enlarges the side that faces the eye
+    nearest = max(1.0, _VIEW_DISTANCE - radius)
+    return max(24, math.ceil(1.4 * 2.0 * math.pi * radius * scale / nearest))
+
+
+def _close_pinholes(z_buffer, lum_buffer):
+    """
+    补上采样漏掉的单个格子 - Fill single cells that the surface samples missed
+
+    取整会漏掉零星的格子。左右或上下两侧都明显更近的格子就是漏点，取两侧的平均。
+    Rounding skips a few cells. A cell with a clearly nearer surface on two
+    opposite sides is one of them, and takes the average of the two.
+    """
+    height, width = len(z_buffer), len(z_buffer[0])
+    for y in range(1, height - 1):
+        above, row, below = z_buffer[y - 1 : y + 2]
+        for x in range(1, width - 1):
+            side = min(row[x - 1], row[x + 1])
+            stack = min(above[x], below[x])
+            if row[x] >= 0.95 * max(side, stack):
+                continue
+            if side >= stack:
+                pair = ((y, x - 1), (y, x + 1))
+            else:
+                pair = ((y - 1, x), (y + 1, x))
+            for grid in (z_buffer, lum_buffer):
+                grid[y][x] = sum(grid[j][i] for j, i in pair) / 2
 
 
 class DonutEffect(BaseEffect):
@@ -114,13 +160,38 @@ class DonutEffect(BaseEffect):
         A = ctx.time * speed * 0.8
         B = ctx.time * speed * 0.6
 
-        # 观察距离 (将环面放在合适的位置)
-        K2 = 5.0
-        # 屏幕缩放因子
-        K1 = w * K2 * 3.0 / (8.0 * max(0.1, R1 + R2))
+        # 屏幕缩放因子：按短边取，横竖画布上都放得下
+        # Screen scale from the short side, so the torus fits portrait and landscape canvases
+        K2 = _VIEW_DISTANCE
+        K1 = min(w, h) * K2 * 3.0 / (8.0 * max(0.1, R1 + R2))
+        # 拉伸和噪声让相邻采样点离得更远 - Stretching and noise move neighbouring samples apart
+        stretch = max(1.0, abs(asymmetry_x), abs(asymmetry_y)) * (1.0 + max(0.0, surface_noise_amt))
 
-        theta_step = 2.0 * math.pi / THETA_STEPS
-        phi_step = 2.0 * math.pi / PHI_STEPS
+        # 先绕 X 转 A 再绕 Z 转 B，合成一个矩阵 - Rotate by A about X, then by B about Z
+        def rotate(v):
+            return rotate_z(rotate_x(v, A), B)
+
+        ax, bx, cx = rotate(Vec3(1.0, 0.0, 0.0)), rotate(Vec3(0.0, 1.0, 0.0)), rotate(Vec3(0.0, 0.0, 1.0))
+        # 光照只需要法线与光源的点积，把光源转到环面坐标系即可
+        # Lighting only needs normal · light, so turn the light into the torus frame instead
+        light_x, light_y, light_z = (dot3(axis, light_dir) for axis in (ax, bx, cx))
+
+        phi_steps = _steps_around((R1 + R2) * stretch, K1)
+        theta_steps = _steps_around(R1 * stretch, K1)
+        excess = phi_steps * theta_steps / (_MAX_SAMPLES_PER_CELL * w * h)
+        if excess > 1:
+            phi_steps = math.ceil(phi_steps / math.sqrt(excess))
+            theta_steps = math.ceil(theta_steps / math.sqrt(excess))
+        # 深度为 1 的地方相邻采样点隔几格；离得越近隔得越开，超过一格时每个点就画成一小块
+        # Cells between neighbouring samples at depth 1. Nearer parts are spaced wider,
+        # and once the gap passes one cell each sample is drawn as a small block
+        spacing = 2.0 * math.pi * K1 * stretch * max(R1 / theta_steps, (R1 + R2) / phi_steps)
+        phi_table = [
+            (phi, math.cos(phi), math.sin(phi))
+            for phi in (i * 2.0 * math.pi / phi_steps for i in range(phi_steps))
+        ]
+
+        noise_step = 3.0 * 2.0 * math.pi / _NOISE_STEPS
 
         for torus_idx in range(count):
             # 多环面轨道偏移
@@ -132,74 +203,75 @@ class DonutEffect(BaseEffect):
                 offset_x = 0.0
                 offset_y = 0.0
 
-            for j in range(THETA_STEPS):
-                theta = j * theta_step
+            for j in range(theta_steps):
+                theta = j * 2.0 * math.pi / theta_steps
                 cos_theta = math.cos(theta)
                 sin_theta = math.sin(theta)
+                if noise_fn is not None:
+                    # 表面噪声变形：这一圈上每个点的小半径 - The tube radius along this circle
+                    radii = [
+                        R1 * (1.0 + (noise_fn(theta * 3.0, k * noise_step) - 0.5) * 2.0 * surface_noise_amt)
+                        for k in range(_NOISE_STEPS + 1)
+                    ]
 
-                for i in range(PHI_STEPS):
-                    phi = i * phi_step
-                    cos_phi = math.cos(phi)
-                    sin_phi = math.sin(phi)
-
-                    # 表面噪声变形
+                for i, (phi, cos_phi, sin_phi) in enumerate(phi_table):
                     local_R1 = R1
-                    if noise_fn is not None and surface_noise_amt > 0:
-                        noise_val = noise_fn(theta * 3.0, phi * 3.0)
-                        local_R1 = R1 + (noise_val - 0.5) * 2.0 * surface_noise_amt * R1
+                    if noise_fn is not None:
+                        at = i * _NOISE_STEPS / phi_steps
+                        k = int(at)
+                        local_R1 = radii[k] + (radii[k + 1] - radii[k]) * (at - k)
 
                     # 截面扭曲: 根据 phi 旋转截面
                     if twist > 0:
-                        twist_angle = phi * twist
-                        ct = math.cos(twist_angle)
-                        st = math.sin(twist_angle)
+                        ct = math.cos(phi * twist)
+                        st = math.sin(phi * twist)
                         deformed_cos = cos_theta * ct - sin_theta * st
                         deformed_sin = cos_theta * st + sin_theta * ct
                     else:
                         deformed_cos = cos_theta
                         deformed_sin = sin_theta
 
-                    # 环面上的圆 (在 xz 平面)
+                    # 环面上的圆，绕 Y 轴转 phi 角得到 3D 点 + 非均匀缩放
                     circle_x = R2 + local_R1 * deformed_cos
-                    circle_y = local_R1 * deformed_sin
-
-                    # 绕 Y 轴旋转 phi 角得到 3D 环面点 + 非均匀缩放
                     px = circle_x * cos_phi * asymmetry_x + offset_x
-                    py = circle_y * asymmetry_y + offset_y
+                    py = local_R1 * deformed_sin * asymmetry_y + offset_y
                     pz = -circle_x * sin_phi
 
-                    # 表面法线 (环面上的法线方向)
-                    nx = deformed_cos * cos_phi
-                    ny = deformed_sin
-                    nz = -deformed_cos * sin_phi
-
-                    # 施加旋转 A (绕 X), B (绕 Z)
-                    p = Vec3(px, py, pz)
-                    p = rotate_x(p, A)
-                    p = rotate_z(p, B)
-
-                    n = Vec3(nx, ny, nz)
-                    n = rotate_x(n, A)
-                    n = rotate_z(n, B)
-
-                    # 平移到视点前方
-                    p = Vec3(p.x, p.y, p.z + K2)
-
-                    # 深度倒数 (用于 z-buffer)
-                    ooz = 1.0 / p.z if p.z > 0.1 else 0.0
+                    # 旋转并平移到视点前方，深度倒数用于 z-buffer
+                    depth = px * ax.z + py * bx.z + pz * cx.z + K2
+                    if depth <= 0.1:
+                        continue
+                    ooz = 1.0 / depth
 
                     # 投影到屏幕
-                    xp = int(w / 2.0 + K1 * ooz * p.x)
-                    yp = int(h / 2.0 - K1 * ooz * p.y)
+                    xp = int(w / 2.0 + K1 * ooz * (px * ax.x + py * bx.x + pz * cx.x))
+                    yp = int(h / 2.0 - K1 * ooz * (px * ax.y + py * bx.y + pz * cx.y))
 
-                    # 光照计算 (法线点积光源方向)
-                    luminance = dot3(n, light_dir)
+                    block = min(_MAX_BLOCK, math.ceil(spacing * ooz))
+                    if block > 1:
+                        left, top = xp - block // 2, yp - block // 2
+                        cells = [
+                            (row, col)
+                            for row in range(max(0, top), min(h, top + block))
+                            for col in range(max(0, left), min(w, left + block))
+                            if ooz > z_buffer[row][col]
+                        ]
+                    elif 0 <= xp < w and 0 <= yp < h and ooz > z_buffer[yp][xp]:
+                        cells = ((yp, xp),)
+                    else:
+                        continue
+                    if cells:
+                        # 光照：法线 (环面上的法线方向) 点积光源方向
+                        lum = (
+                            deformed_cos * cos_phi * light_x
+                            + deformed_sin * light_y
+                            - deformed_cos * sin_phi * light_z
+                        )
+                        for row, col in cells:
+                            z_buffer[row][col] = ooz
+                            lum_buffer[row][col] = lum
 
-                    # 裁剪到屏幕范围
-                    if 0 <= xp < w and 0 <= yp < h:
-                        if ooz > z_buffer[yp][xp]:
-                            z_buffer[yp][xp] = ooz
-                            lum_buffer[yp][xp] = luminance
+        _close_pinholes(z_buffer, lum_buffer)
 
         return {
             "z_buffer": z_buffer,

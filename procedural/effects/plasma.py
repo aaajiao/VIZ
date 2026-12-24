@@ -8,11 +8,12 @@ Plasma 等离子体效果 - Plasma Effect
     每个波使用不同的空间函数（距离、坐标、对角线等）。
 
 算法:
-    v1 = sin(dot(coord, vec2(sin(t), cos(t))) * freq)
-    v2 = cos(length(sub(st, center)) * 4.0)
-    v3 = sin(x * freq + t) + sin(y * freq * 1.3 + t * 0.7)
-    v4 = sin(sqrt(x*x + y*y) * freq + t)
-    value = (v1 + v2 + v3 + v4) / 4  # -1 到 1
+    k = freq * 160  # 坐标是 0-1，频率按 160 格宽的画布计
+    v1 = sin(dot(coord, vec2(sin(t), cos(t))) * k)
+    v2 = cos(length(sub(coord, center)) * k)
+    v3 = (sin(x * k + t) + sin(y * k * 1.3 + t * 0.7)) / 2
+    v4 = sin(sqrt(x*x + y*y) * k * 1.5 + t)
+    value = (v1 + v2 + v3 + v4) / 2.7  # 大多在 -1 到 1
     value = (value + 1) / 2  # 0 到 1
 
 参考:
@@ -45,6 +46,10 @@ from procedural.palette import char_at_value, value_to_color, value_to_color_con
 from .base import BaseEffect
 
 __all__ = ["PlasmaEffect"]
+
+# 频率是“每格”的频率，而坐标归一化到 0-1，所以乘上参考宽度
+# The frequency is per cell of a 160-cell canvas, but coordinates run from 0 to 1
+_REFERENCE_CELLS = 160.0
 
 
 class PlasmaEffect(BaseEffect):
@@ -147,7 +152,7 @@ class PlasmaEffect(BaseEffect):
             该位置的 Cell (字符索引 + 颜色)
         """
         # 提取状态
-        freq = state["frequency"]
+        freq = state["frequency"] * _REFERENCE_CELLS
         speed = state["speed"]
         color_phase = state["color_phase"]
         center = state["center"]
@@ -178,25 +183,26 @@ class PlasmaEffect(BaseEffect):
         # 使用 dot 产品计算沿旋转方向的投影
         direction = Vec2(math.sin(t * 0.3), math.cos(t * 0.5))
         coord = Vec2(u, v)
-        v1 = math.sin(dot(coord, direction) * 10.0 * freq + t)
+        v1 = math.sin(dot(coord, direction) * freq + t)
 
         # 波 2: 径向波 (从中心向外扩散)
         # 使用距离函数产生圆形波纹
         center_norm = Vec2(center.x / ctx.width * aspect, center.y / ctx.height)
         dist_from_center = length(sub(coord, center_norm))
-        v2 = math.cos(dist_from_center * 40.0 * freq + t * 0.7)
+        v2 = math.cos(dist_from_center * freq + t * 0.7)
 
         # 波 3: 水平 + 垂直波 (网格状干涉)
         # 不同频率的 x 和 y 波叠加
-        v3 = (math.sin(u * 10.0 * freq + t) + math.sin(v * 13.0 * freq + t * 0.7)) / 2.0
+        v3 = (math.sin(u * freq + t) + math.sin(v * 1.3 * freq + t * 0.7)) / 2.0
 
         # 波 4: 对角波 (sqrt 产生非线性扭曲)
         # 使用勾股定理计算到原点的距离
         diagonal_dist = math.sqrt(u * u + v * v)
-        v4 = math.sin(diagonal_dist * 15.0 * freq + t * 1.2)
+        v4 = math.sin(diagonal_dist * 1.5 * freq + t * 1.2)
 
-        # 合成所有波 (平均值)
-        value = (v1 + v2 + v3 + v4) / 4.0  # -1 到 1
+        # 合成所有波。四个波很少同时到顶，除以 4 会挤在中间几级，所以除以 2.7
+        # Four waves rarely peak together, so dividing by 4 would use only the middle levels
+        value = (v1 + v2 + v3 + v4) / 2.7  # 大多在 -1 到 1，下面再截断
         value = (value + 1.0) / 2.0  # 归一化到 0-1
 
         # 自扭曲: 用计算出的值再次扰动坐标并重新采样
@@ -205,7 +211,7 @@ class PlasmaEffect(BaseEffect):
             warp_v = v + (1.0 - value) * self_warp * 0.2
             direction2 = Vec2(math.sin(t * 0.3), math.cos(t * 0.5))
             coord2 = Vec2(warp_u, warp_v)
-            v1b = math.sin(dot(coord2, direction2) * 10.0 * freq + t)
+            v1b = math.sin(dot(coord2, direction2) * freq + t)
             value = mix(value, (v1b + 1.0) / 2.0, self_warp * 0.5)
 
         # 确保值在有效范围内

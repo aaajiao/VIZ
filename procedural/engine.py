@@ -53,7 +53,7 @@ import time as _time
 from PIL import ImageEnhance, ImageFilter
 
 from .types import Context, Cell, Buffer
-from .renderer import buffer_to_image, upscale_image
+from .renderer import buffer_to_image, lift_levels, upscale_image
 
 __all__ = [
     "Engine",
@@ -155,7 +155,8 @@ class Engine:
         if filter_mode == "sharpen":
             image = image.filter(ImageFilter.SHARPEN)
         elif filter_mode == "blur":
-            blur_radius = spec.get("blur_radius", 1.0)
+            # 半径按 1080 设计 - The radius is designed for 1080 px
+            blur_radius = spec.get("blur_radius", 1.0) * min(image.size) / 1080
             image = image.filter(ImageFilter.GaussianBlur(radius=blur_radius))
         elif filter_mode == "detail":
             image = image.filter(ImageFilter.DETAIL)
@@ -191,6 +192,7 @@ class Engine:
         6. 渲染 sprites 到图像
         7. 上采样到最终分辨率
         8. 应用后处理 (sharpen + contrast)
+        9. 渲染 on_top 的 sprites (标题、指标等要读的文字)
 
         Args:
             effect: 效果实例 (实现 Effect Protocol: pre/main/post)
@@ -321,16 +323,26 @@ class Engine:
             color_scheme=self.color_scheme,
         )
 
+        # 6b. 几乎全黑的画面拉开到看得见 (后处理会压低对比度时多留一些)
+        _pp_spec = params.get("_postprocess_spec", {})
+        img = lift_levels(img, loss=min(1.0, _pp_spec.get("contrast", self.contrast)))
+
         # 7. 上采样到输出分辨率 (精灵坐标在输出空间，必须先上采样)
         img = upscale_image(img, self.output_size)
 
         # 8. 渲染精灵层到输出分辨率图像
         for sprite in sprites:
-            sprite.render(img, time=time)
+            if not sprite.on_top:
+                sprite.render(img, time=time)
 
         # 9. 后处理 (多模式: sharpen/blur/detail/none + contrast + brightness)
-        _pp_spec = params.get("_postprocess_spec", {})
         img = self._postprocess(img, spec=_pp_spec)
+
+        # 10. 要读的文字最后画，不被模糊或压低对比度
+        #     Text that has to be read comes last, so no filter blurs or fades it
+        for sprite in sprites:
+            if sprite.on_top:
+                sprite.render(img, time=time)
 
         return img
 

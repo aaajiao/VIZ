@@ -153,19 +153,18 @@ class WireframeCubeEffect(BaseEffect):
             sv = Vec3(sv.x, sv.y, sv.z + 1.5)
             # 投影到屏幕空间 (-1 to 1 range)
             sx, sy, _ = project_perspective(sv, fov=60.0, aspect=1.0)
-            # 转为归一化坐标 (0 to 1)
-            px = sx * 0.5 + 0.5
-            py = -sy * 0.5 + 0.5
-            projected.append(Vec2(px, py))
+            # 以画布中心为原点，短边为 1，横竖画布上都不变形
+            # Centre origin and short side 1, so the cube keeps its shape on any canvas
+            projected.append(Vec2(sx * 0.5, -sy * 0.5))
 
         # 构建距离场缓冲区
         dist_buffer = [[0.0] * w for _ in range(h)]
 
+        short = min(w, h)
         for y_px in range(h):
-            ny = y_px / h
+            ny = (y_px - h / 2.0) / short
             for x_px in range(w):
-                nx = x_px / w
-                p = Vec2(nx, ny)
+                p = Vec2((x_px - w / 2.0) / short, ny)
 
                 # 计算到所有 12 条棱的最小距离
                 min_dist = 1e10

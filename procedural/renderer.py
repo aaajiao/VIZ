@@ -39,7 +39,7 @@
     img_large.save('/workspace/media/test.png')
 """
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageStat
 from .types import Buffer, Cell
 from .palette import char_at_value
 
@@ -50,6 +50,7 @@ except ImportError:
 
 __all__ = [
     "buffer_to_image",
+    "lift_levels",
     "upscale_image",
 ]
 
@@ -132,6 +133,44 @@ def buffer_to_image(
                 draw.text((px, py), char, fill=cell.fg, font=font)
 
     return img
+
+
+# 画面明暗的最小标准差 (0-255)，和最多放大几倍
+# Smallest standard deviation of the picture's brightness, and the most it is amplified
+_MIN_SPREAD = 10.0
+_MAX_GAIN = 8.0
+
+
+def lift_levels(image: Image.Image, loss: float = 1.0) -> Image.Image:
+    """
+    拉开几乎全黑或全平的画面 - Stretch a picture that is almost flat until it can be seen
+
+    好几道压暗叠在一起时，背景可能只剩几级亮度。这里按标准差放大，
+    暗部保持不动，所以安静的画面仍然是暗的。倍数随标准差连续变化，动画不会闪。
+    When several dimming steps add up, a background can be left with a few levels
+    of brightness. The stretch follows the standard deviation and keeps the dark
+    end in place, so quiet pictures stay dark. It changes smoothly with the
+    picture, so animations do not flicker.
+
+    Args:
+        image: 低分辨率的背景图像，还没有精灵
+        loss: 后处理会把对比度乘上这个系数 (0-1]，先补回来
+
+    Returns:
+        PIL.Image.Image: 原图，或拉开之后的图像
+    """
+    # 看变化最大的通道：蓝色对亮度的贡献很小，只看亮度会把清楚的蓝色画面当成全平的
+    # Use the channel that varies most. Blue adds little to brightness, so a clear
+    # blue picture would otherwise count as flat and be washed out
+    spread = max(ImageStat.Stat(image).stddev)
+    target = _MIN_SPREAD / max(0.1, loss)
+    if spread >= target or spread < 0.05:
+        return image
+    gain = min(_MAX_GAIN, target / spread)
+    luma = ImageStat.Stat(image.convert("L"))
+    dark = max(0.0, luma.mean[0] - luma.stddev[0])
+    curve = [max(0, min(255, round(dark + (v - dark) * gain))) for v in range(256)]
+    return image.point(curve * 3)
 
 
 def upscale_image(image: Image.Image, target_size: tuple[int, int]) -> Image.Image:
