@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aaajiao-viz"
-version = "0.8.0"
+dynamic = ["version"]
 description = "ASCII art visualization toolkit for PNG, GIF, and MP4 output."
 readme = "README.md"
 requires-python = ">=3.15"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "MIT AND OFL-1.1 AND Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "LICENSES/*.txt"]
 keywords = ["ascii", "art", "visualization", "cli", "pillow", "kaomoji"]
 classifiers = [
   "Development Status :: 4 - Beta",
@@ -34,7 +34,7 @@ dev = [
 ]
 
 [tool.uv]
-required-version = "==0.13.7"
+required-version = "==0.14.0"
 
 [project.scripts]
 viz = "viz:main"
@@ -53,3 +53,10 @@ include-package-data = true
 
 [tool.setuptools.package-data]
 lib = ["assets/*.otf"]
+
+[tool.setuptools.dynamic]
+version = {attr = "viz_version.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error"]

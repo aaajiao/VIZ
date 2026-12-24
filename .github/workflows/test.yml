@@ -5,21 +5,41 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: ".python-version"
 
-      - name: Install pinned uv
-        run: python -m pip install uv==0.13.7
+      - name: Install the uv version pinned in pyproject.toml
+        run: python -m pip install "uv==$(sed -n 's/^required-version = "==\(.*\)"$/\1/p' pyproject.toml)"
+
+      - name: Install FFmpeg
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Install dependencies
         run: uv sync --locked --extra dev
@@ -28,9 +48,19 @@ jobs:
         run: uv run --locked --extra dev pytest tests/ -v --tb=short
 
       - name: Build distributions
+        if: runner.os == 'Linux'
         run: uv run --locked --extra dev python -m build --no-isolation
 
+      - name: Check that the source distribution holds what its tests read
+        if: runner.os == 'Linux'
+        run: |
+          mkdir "$RUNNER_TEMP/sdist"
+          tar xzf dist/*.tar.gz -C "$RUNNER_TEMP/sdist" --strip-components=1
+          cd "$RUNNER_TEMP/sdist"
+          "$GITHUB_WORKSPACE/.venv/bin/python" -m pytest tests/ --collect-only -q
+
       - name: Smoke test the wheel outside the source checkout
+        if: runner.os == 'Linux'
         run: |
           uv export --locked --no-dev --no-emit-project --format requirements.txt --output-file "$RUNNER_TEMP/runtime-requirements.txt"
           uv venv --python .venv/bin/python "$RUNNER_TEMP/viz-wheel"
@@ -57,3 +87,11 @@ jobs:
           with Image.open(images[0]) as image:
               assert image.format == "PNG" and image.size == (120, 120)
           PY
+
+      - name: Upload distributions
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error

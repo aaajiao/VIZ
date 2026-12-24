@@ -63,7 +63,7 @@ class TestRenderFrame:
         effect = SimpleTestEffect()
         img1 = engine.render_frame(effect, time=0.0, seed=42)
         img2 = engine.render_frame(effect, time=0.0, seed=42)
-        assert list(img1.getdata()) == list(img2.getdata())
+        assert img1.tobytes() == img2.tobytes()
 
     def test_different_seeds_produce_different_images(self):
         engine = Engine(internal_size=(16, 16), output_size=(64, 64))
@@ -117,8 +117,8 @@ class TestSaveGif:
             assert os.path.exists(output_path)
             assert os.path.getsize(output_path) > 0
 
-            img = Image.open(output_path)
-            assert img.format == "GIF"
+            with Image.open(output_path) as img:
+                assert img.format == "GIF"
         finally:
             if os.path.exists(output_path):
                 os.unlink(output_path)
