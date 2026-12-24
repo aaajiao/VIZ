@@ -124,43 +124,38 @@ def bg_fill(buffer, w, h, seed, spec):
         mask_buffer = _generate_mask(mask_spec, w, h, ctx)
 
     # 7. 遍历主 buffer，对 bg=None 的 cell 填充背景
-    for y in range(h):
-        for x in range(w):
-            cell = buffer[y][x]
+    # 强度只有几级，每级 (和遮罩级别的组合) 只算一次颜色
+    # There are only a few levels, so each pair of level and mask level is colored once
+    shades = {}
+    for y, row in enumerate(buffer):
+        tmp_row = tmp_buffer[y]
+        mask_row = mask_buffer[y] if mask_buffer is not None else None
+        for x, cell in enumerate(row):
             if cell.bg is not None:
                 continue
 
-            # 从临时 buffer 读取 char_idx 归一化为 value
-            tmp_cell = tmp_buffer[y][x]
-            value = tmp_cell.char_idx / 9.0
-            value = max(0.0, min(1.0, value))
-
-            # mask 调制
-            if mask_buffer is not None:
-                mask_val = mask_buffer[y][x].char_idx / 9.0
-                # mask 调制: 高 mask 值保留更多背景强度
-                value = value * (0.3 + 0.7 * mask_val)
-
-            # 着色
-            if palette:
-                rgb = value_to_color_from_palette(value, palette)
-            elif color_mode == "continuous":
-                rgb = value_to_color_continuous(value, warmth, saturation)
-            else:
-                rgb = value_to_color(value, color_scheme)
-
-            # dim 到指定亮度
-            r, g, b = rgb
-            r = int(r * dim)
-            g = int(g * dim)
-            b = int(b * dim)
+            level = tmp_row[x].char_idx
+            mask_level = mask_row[x].char_idx if mask_row is not None else None
+            shade = shades.get((level, mask_level))
+            if shade is None:
+                value = max(0.0, min(1.0, level / 9.0))
+                if mask_level is not None:
+                    # mask 调制: 高 mask 值保留更多背景强度
+                    value = value * (0.3 + 0.7 * (mask_level / 9.0))
+                if palette:
+                    rgb = value_to_color_from_palette(value, palette)
+                elif color_mode == "continuous":
+                    rgb = value_to_color_continuous(value, warmth, saturation)
+                else:
+                    rgb = value_to_color(value, color_scheme)
+                # dim 到指定亮度
+                shade = shades[level, mask_level] = tuple(int(c * dim) * 0.8 for c in rgb)
 
             # 与 fg 暗色按 8:2 混合
-            fr, fg_, fb = cell.fg
-            dr, dg, db = fr >> 3, fg_ >> 3, fb >> 3
-            r = int(r * 0.8 + dr * 0.2)
-            g = int(g * 0.8 + dg * 0.2)
-            b = int(b * 0.8 + db * 0.2)
+            fr, fg, fb = cell.fg
+            r = int(shade[0] + (fr >> 3) * 0.2)
+            g = int(shade[1] + (fg >> 3) * 0.2)
+            b = int(shade[2] + (fb >> 3) * 0.2)
 
             # 确保不全黑
             if r + g + b < 15:

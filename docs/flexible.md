@@ -376,6 +376,15 @@ pipe.generate_video(
     output_path="output.gif",
 )
 
+# 长视频边渲染边保存，不把所有帧留在内存里
+from procedural.engine import Engine, Mp4Writer, frame_count
+
+frames = pipe.iter_video(text="hope rising", duration=20.0, fps=30)
+with Mp4Writer("output.mp4", fps=30) as mp4:
+    Engine.save_gif(mp4.tee(frames), "output.gif", fps=30, count=frame_count(20.0, 30))
+if mp4.error:
+    print(mp4.error)
+
 # 多变体
 imgs = pipe.generate_variants(text="neutral", count=5)
 ```

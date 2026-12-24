@@ -59,7 +59,12 @@ def clamp(value, min_val=0.0, max_val=1.0):
         min_val: 下界 (默认 0.0)
         max_val: 上界 (默认 1.0)
     """
-    return max(min_val, min(max_val, value))
+    # 每个像素要调用几十次，比较比 max(min()) 快一倍；NaN 落到下界
+    # Called dozens of times per pixel: comparing is twice as fast as max(min()).
+    # NaN gives the lower bound
+    if value > min_val:
+        return value if value < max_val else max_val
+    return min_val
 
 
 def mix(a, b, t):

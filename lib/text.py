@@ -17,7 +17,7 @@ import math
 import re
 from functools import lru_cache
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from lib.fonts import get_font
 
@@ -41,10 +41,24 @@ _UNITS = re.compile(
 
 
 def _dilate(mask, radius):
-    """把字形向外扩 radius 像素 - Grow the glyphs by `radius` pixels"""
-    for _ in range(radius):
-        mask = mask.filter(ImageFilter.MaxFilter(3))
-    return mask
+    """
+    把字形向外扩 radius 像素 - Grow the glyphs by `radius` pixels
+
+    和错开的自己取最亮，每次错开的距离翻倍，比逐像素的 MaxFilter 快十几倍。
+    字形四周要有至少 radius 像素的空白。
+    Takes the lighter of the mask and a shifted copy, doubling the shift each time.
+    That is over ten times faster than MaxFilter. The glyphs need a blank border
+    of at least `radius` pixels.
+    """
+    if radius <= 0:
+        return mask
+    for dx, dy in ((1, 0), (0, 1)):
+        reach = 1
+        while reach < 2 * radius + 1:
+            step = min(reach, 2 * radius + 1 - reach)
+            mask = ImageChops.lighter(mask, ImageChops.offset(mask, dx * step, dy * step))
+            reach += step
+    return ImageChops.offset(mask, -radius, -radius)
 
 
 @lru_cache(maxsize=256)

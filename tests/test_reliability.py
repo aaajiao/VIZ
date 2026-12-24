@@ -179,18 +179,19 @@ class TestOutputNames:
         (record,) = tmp_path.glob("*.json")
         assert json.loads(record.read_text(encoding="utf-8"))["seed"] == 4
 
-    def test_interrupted_run_leaves_no_files(self, tmp_path, monkeypatch):
-        def interrupted(self, output_path, **kwargs):
-            with open(output_path, "wb") as f:
-                f.write(b"GIF89a")
+    @pytest.mark.parametrize("option", ["--video", "--mp4"])
+    def test_interrupted_run_leaves_no_files(self, tmp_path, monkeypatch, option):
+        def interrupted(self, **kwargs):
+            yield Image.new("RGB", (120, 120))
+            yield Image.new("RGB", (120, 120), "red")
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(FlexiblePipeline, "generate_video", interrupted)
+        monkeypatch.setattr(FlexiblePipeline, "iter_video", interrupted)
         source = tmp_path / "in.json"
         source.write_text("{}")
         out = tmp_path / "out"
         with pytest.raises(KeyboardInterrupt):
-            viz_cli.main(["generate", "--input", str(source), "--video", "--output-dir", str(out)])
+            viz_cli.main(["generate", "--input", str(source), option, "--output-dir", str(out)])
         assert os.listdir(out) == []
 
     def test_failed_render_leaves_no_files(self, tmp_path):

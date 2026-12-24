@@ -100,7 +100,7 @@ class Context:
     params: dict[str, Any]
 
 
-@dataclass
+@dataclass(slots=True)
 class Cell:
     """
     字符单元 - Character Cell

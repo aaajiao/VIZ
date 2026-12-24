@@ -42,12 +42,16 @@
     frames = engine.render_video(effect, duration=3.0, fps=15, sprites=sprites, seed=42)
     engine.save_gif(frames, '/workspace/media/output.gif', fps=15)
 
-    # 保存 MP4 (需要系统安装 FFmpeg)
+    # 保存 MP4 (需要系统安装 FFmpeg，直接编码原始帧，不经过 GIF)
     engine.save_mp4(frames, '/workspace/media/output.mp4', fps=15)
 """
 
+import os
 import random
+import shutil
+import subprocess
 import sys
+import tempfile
 import time as _time
 
 from PIL import ImageEnhance, ImageFilter
@@ -57,7 +61,9 @@ from .renderer import buffer_to_image, lift_levels, upscale_image
 
 __all__ = [
     "Engine",
+    "Mp4Writer",
     "frame_count",
+    "gif_timing",
 ]
 
 
@@ -69,6 +75,33 @@ def _log(message):
 def frame_count(duration, fps):
     """时长和帧率换算成帧数，至少 1 帧 - Frames for a duration, at least one"""
     return max(1, round(duration * fps))
+
+
+# 浏览器把更短的 GIF 延迟放慢到 100 毫秒 - Browsers slow shorter GIF delays down to 100 ms
+_MIN_GIF_DELAY = 2
+
+
+def gif_timing(count, fps):
+    """
+    GIF 显示哪些帧、各停多久 - Which frames a GIF shows, and for how long
+
+    GIF 的延迟只能是整数个 1/100 秒。逐帧取整会越差越多，所以取整的是每帧的
+    开始时间，长短交替，总时长不变。每帧至少 2/100 秒，因此超过 50 fps 时要跳帧。
+    GIF delays are whole hundredths of a second. Rounding each delay would add
+    up, so the start times are rounded instead: delays alternate and the total
+    stays right. A frame lasts at least 2 hundredths, so above 50 fps some are
+    skipped.
+
+    Returns:
+        list[(帧编号, 毫秒)]
+    """
+    step = max(_MIN_GIF_DELAY, 100 / fps)
+    shown = max(1, round(count * 100 / fps / step))
+    starts = [round(i * step) for i in range(shown + 1)]
+    return [
+        (min(count - 1, int(i * step * fps / 100 + 1e-6)), (end - start) * 10)
+        for i, (start, end) in enumerate(zip(starts, starts[1:]))
+    ]
 
 
 class Engine:
@@ -418,16 +451,18 @@ class Engine:
         return frames
 
     @staticmethod
-    def save_gif(frames, output_path, fps=15):
+    def save_gif(frames, output_path, fps=15, count=None):
         """
         保存为 GIF - Save Frames as GIF
 
-        使用 Pillow 将帧列表保存为循环 GIF 动画。
+        使用 Pillow 将帧列表保存为循环 GIF 动画，总时长和 帧数 / fps 一致。
+        超过 50 fps 时会跳过一部分帧，见 gif_timing()。
 
         Args:
-            frames: PIL Image 列表 (至少 1 帧)
+            frames: PIL Image 列表，或逐帧产出的迭代器 (至少 1 帧)
             output_path: 输出文件路径 (如 '/workspace/media/output.gif')
             fps: GIF 帧率 (默认 15)
+            count: 帧数。frames 是迭代器时给出，就不用把所有帧留在内存里
 
         Raises:
             ValueError: 如果 frames 为空
@@ -436,25 +471,32 @@ class Engine:
 
             Engine.save_gif(frames, '/workspace/media/animation.gif', fps=15)
         """
-        if not frames:
+        if count is None:
+            frames = list(frames)
+            count = len(frames)
+        if not count:
             raise ValueError("frames 列表为空，无法保存 GIF")
 
-        duration_ms = int(1000 / fps)
+        delays = dict(gif_timing(count, fps))
+        # 走完整个迭代器：被跳过的帧可能还要写进 MP4
+        # Run through every frame: the skipped ones may still go into an MP4
+        shown = (frame for i, frame in enumerate(frames) if i in delays)
+        first = next(shown)
 
-        _log(f"保存 GIF: {output_path} ({len(frames)} 帧, {fps}fps)")
-
-        if len(frames) == 1:
-            frames[0].save(output_path, "GIF", optimize=True)
-        else:
-            frames[0].save(
-                output_path,
+        _log(f"保存 GIF: {output_path} ({count} 帧, {fps}fps)")
+        # 自己打开文件：Pillow 被 Ctrl-C 打断时不会关，Windows 上就删不掉半个文件
+        # Open the file here: Pillow leaves it open on Ctrl-C, and Windows cannot
+        # delete a file that is open
+        with open(output_path, "wb") as f:
+            first.save(
+                f,
+                "GIF",
                 save_all=True,
-                append_images=frames[1:],
-                duration=duration_ms,
+                append_images=shown,
+                duration=list(delays.values()),
                 loop=0,
                 optimize=True,
             )
-
         _log(f"GIF 保存完成: {output_path}")
 
     @staticmethod
@@ -462,11 +504,11 @@ class Engine:
         """
         保存为 MP4 - Save Frames as MP4 via FFmpeg subprocess
 
-        先将帧保存为临时 GIF，再用 FFmpeg 转换为 MP4。
-        如果 FFmpeg 未安装，静默返回 False（优雅降级）。
+        FFmpeg 未安装或编码失败时返回 False，原因写到 stderr（优雅降级）。
+        要拿到原因，或者一边渲染一边编码，用 Mp4Writer。
 
         Args:
-            frames: PIL Image 列表 (至少 1 帧)
+            frames: PIL Image 列表或迭代器
             output_path: 输出文件路径 (如 '/workspace/media/output.mp4')
             fps: 视频帧率 (默认 15)
 
@@ -479,67 +521,130 @@ class Engine:
             if not success:
                 print("FFmpeg not available, MP4 skipped")
         """
-        import os
-        import shutil
-        import subprocess
-        import tempfile
+        with Mp4Writer(output_path, fps=fps) as mp4:
+            for frame in frames:
+                mp4.write(frame)
+        return mp4.error is None
 
-        if not frames:
-            return False
 
-        ffmpeg_bin = os.environ.get("FFMPEG_BIN") or shutil.which("ffmpeg")
-        if not ffmpeg_bin:
-            for p in ("/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"):
-                if os.path.isfile(p) and os.access(p, os.X_OK):
-                    ffmpeg_bin = p
-                    break
-        if not ffmpeg_bin:
-            _log("FFmpeg 未安装，跳过 MP4 输出")
-            return False
+def _find_ffmpeg():
+    """FFmpeg 的路径，找不到时为 None - Path of FFmpeg, None if there is none"""
+    return (
+        os.environ.get("FFMPEG_BIN")
+        or shutil.which("ffmpeg")
+        or shutil.which("ffmpeg", path="/usr/local/bin:/usr/bin")
+    )
 
-        # Use actual frame dimensions (may not be 1080x1080)
-        out_w, out_h = frames[0].size
-        # yuv420p requires even dimensions
-        out_w = out_w if out_w % 2 == 0 else out_w - 1
-        out_h = out_h if out_h % 2 == 0 else out_h - 1
 
-        gif_path = None
+class Mp4Writer:
+    """
+    把帧直接送进 FFmpeg - Feed frames straight into FFmpeg
+
+    原始像素逐帧写进 FFmpeg 的标准输入，颜色、帧数和时长都不经过 GIF。
+    编码出错不会抛异常，也不影响正在进行的渲染，原因留在 error 里。
+    Raw pixels go to FFmpeg one frame at a time, so colors, frame count and
+    duration do not pass through a GIF. A failed encode does not raise or stop
+    the render; the reason is left in `error`.
+
+    示例::
+
+        with Mp4Writer('/workspace/media/animation.mp4', fps=15) as mp4:
+            Engine.save_gif(mp4.tee(frames), '/workspace/media/animation.gif', fps=15)
+        if mp4.error:
+            print(mp4.error)
+    """
+
+    def __init__(self, output_path, fps=15):
+        self.output_path = output_path
+        self.fps = fps
+        self.error = None
+        self._process = None
+        self._log_file = None
+        self._closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is not None and self._process is not None:
+            self._process.kill()
+        self.close()
+
+    def _start(self, size):
+        """第一帧到了才知道尺寸，这时启动 FFmpeg - Start FFmpeg once the first frame gives the size"""
+        ffmpeg = _find_ffmpeg()
+        if ffmpeg is None:
+            self.error = "FFmpeg not found; install it or set FFMPEG_BIN"
+            return
+        command = [
+            ffmpeg, "-y", "-loglevel", "error",
+            "-f", "rawvideo", "-pix_fmt", "rgb24",
+            "-s", f"{size[0]}x{size[1]}", "-r", str(self.fps), "-i", "-",
+            # yuv420p 要求宽高为偶数。HD 播放器按 bt709 解码，所以按 bt709 编码并写明
+            # yuv420p needs even sides. Players decode HD as bt709, so encode and tag it as that
+            "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv",
+            "-pix_fmt", "yuv420p",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-movflags", "+faststart",
+            self.output_path,
+        ]  # fmt: skip
+        self._log_file = tempfile.TemporaryFile()
         try:
-            with tempfile.NamedTemporaryFile(suffix=".gif", delete=False) as tmp:
-                gif_path = tmp.name
-
-            Engine.save_gif(frames, gif_path, fps=fps)
-
-            _log(f"转换 MP4: {output_path}")
-            subprocess.run(
-                [
-                    ffmpeg_bin,
-                    "-y",
-                    "-i",
-                    gif_path,
-                    "-movflags",
-                    "faststart",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-vf",
-                    f"fps={fps},scale={out_w}:{out_h}:flags=neighbor",
-                    output_path,
-                ],
-                check=True,
-                capture_output=True,
-                # FFmpeg 会把 stdin 当按键读，吃掉调用方的输入
-                # FFmpeg reads stdin as keystrokes and would eat the caller's input
-                stdin=subprocess.DEVNULL,
+            self._process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=self._log_file,
             )
-            _log(f"MP4 保存完成: {output_path}")
-            return True
+        except OSError as e:
+            self.error = f"FFmpeg could not be started: {e}"
 
-        except FileNotFoundError:
-            _log("FFmpeg 未安装，跳过 MP4 输出")
-            return False
-        except subprocess.CalledProcessError as e:
-            _log(f"FFmpeg 转换失败: {e.stderr.decode() if e.stderr else str(e)}")
-            return False
-        finally:
-            if gif_path and os.path.exists(gif_path):
-                os.remove(gif_path)
+    def write(self, frame):
+        """写一帧，出错之后的帧直接忽略 - Write a frame; ignored once an error has occurred"""
+        if self.error:
+            return
+        if self._process is None:
+            self._start(frame.size)
+            if self.error:
+                return
+        try:
+            self._process.stdin.write(frame.convert("RGB").tobytes())
+        except OSError as e:  # FFmpeg 提前退出 - FFmpeg has quit
+            self.error = f"it stopped reading early ({e})"
+            self.close()
+
+    def tee(self, frames):
+        """逐帧写入并原样传下去 - Write each frame and pass it on"""
+        for frame in frames:
+            self.write(frame)
+            yield frame
+
+    def close(self):
+        """收尾并检查结果，失败时删掉残缺的文件 - Finish, and remove the file if it is incomplete"""
+        if self._closed:
+            return
+        self._closed = True
+        if self._process is not None:
+            try:
+                self._process.stdin.close()
+            except OSError as e:  # 缓冲区里剩下的数据写不进去 - The rest of the buffer had no reader
+                self.error = f"it stopped reading early ({e})"
+            code = self._process.wait()
+            if code:
+                self.error = f"exit code {code}"
+            elif not self.error and not os.path.isfile(self.output_path):
+                self.error = "it wrote no file"
+            if self.error:
+                self._log_file.seek(0)
+                details = self._log_file.read().decode(errors="replace").strip()
+                self.error = f"FFmpeg failed: {details or self.error}"
+                if os.path.isfile(self.output_path):
+                    os.remove(self.output_path)
+        elif self.error is None:
+            self.error = "there are no frames"
+        if self._log_file is not None:
+            self._log_file.close()
+        if self.error:
+            _log(f"未生成 MP4: {self.error}")
+        else:
+            _log(f"MP4 保存完成: {self.output_path}")

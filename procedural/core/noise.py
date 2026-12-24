@@ -16,8 +16,6 @@
 import math
 import random
 
-from .mathx import smoothstep, mix
-
 __all__ = ["ValueNoise"]
 
 
@@ -54,15 +52,9 @@ class ValueNoise:
         rng = random.Random(seed)
         self._perm = list(range(size))
         rng.shuffle(self._perm)
-        # 复制一份避免边界问题
-        self._perm = self._perm + self._perm
 
         # 随机值表 (每个格点的值)
         self._values = [rng.random() for _ in range(size)]
-
-    def _hash(self, ix, iy):
-        """将 2D 整数坐标哈希到值表索引"""
-        return self._perm[(self._perm[ix & self._mask] + iy) & self._mask] & self._mask
 
     def __call__(self, x, y):
         """
@@ -74,28 +66,33 @@ class ValueNoise:
             x: x 坐标 (浮点数)
             y: y 坐标 (浮点数)
         """
+        # 这是渲染里最热的函数，smoothstep、mix 和哈希都直接写开
+        # The hottest function of a render, so smoothstep, mix and the hash are written out
+
         # 整数部分 (格点坐标)
-        ix = int(math.floor(x))
-        iy = int(math.floor(y))
+        ix = math.floor(x)
+        iy = math.floor(y)
 
         # 小数部分 (格点内偏移)
         fx = x - ix
         fy = y - iy
 
         # smoothstep 插值权重 (比线性插值更平滑)
-        sx = smoothstep(0.0, 1.0, fx)
-        sy = smoothstep(0.0, 1.0, fy)
+        sx = fx * fx * (3.0 - 2.0 * fx)
+        sy = fy * fy * (3.0 - 2.0 * fy)
 
         # 四个格点的值
-        v00 = self._values[self._hash(ix, iy)]
-        v10 = self._values[self._hash(ix + 1, iy)]
-        v01 = self._values[self._hash(ix, iy + 1)]
-        v11 = self._values[self._hash(ix + 1, iy + 1)]
+        mask = self._mask
+        perm = self._perm
+        values = self._values
+        left = perm[ix & mask] + iy
+        right = perm[(ix + 1) & mask] + iy
 
         # 双线性插值
-        top = mix(v00, v10, sx)
-        bottom = mix(v01, v11, sx)
-        return mix(top, bottom, sy)
+        rx = 1.0 - sx
+        top = values[perm[left & mask]] * rx + values[perm[right & mask]] * sx
+        bottom = values[perm[(left + 1) & mask]] * rx + values[perm[(right + 1) & mask]] * sx
+        return top * (1.0 - sy) + bottom * sy
 
     def fbm(self, x, y, octaves=4, lacunarity=2.0, gain=0.5):
         """

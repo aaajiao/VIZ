@@ -88,7 +88,7 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 | ASCII gradient | `lib/box_chars.py` -> `GRADIENTS` (single source; `palette.py` re-exports as `ASCII_GRADIENTS`) |
 | Kaomoji faces | `lib/kaomoji_data.py` -> `KAOMOJI_SINGLE` dict |
 | Box-drawing charset | `lib/box_chars.py` -> `CHARSETS`, `BORDER_SETS` |
-| Video/GIF/MP4 rendering | `procedural/engine.py` -> `render_video()`, `save_gif()`, `save_mp4()` |
+| Video/GIF/MP4 rendering | `procedural/engine.py` -> `render_video()`, `save_gif()`, `gif_timing()`, `Mp4Writer` |
 | Emotion mapping | `procedural/flexible/emotion.py` -> VAD anchors |
 | Visual grammar rules | `procedural/flexible/grammar.py` |
 | Decoration style | `procedural/flexible/decorations.py` -> add `deco_xxx()` + register |
@@ -128,7 +128,7 @@ EFFECT_PARAMS['my_effect'] = {'param': 1.0}
 
 ## MP4 Output
 
-MP4 uses FFmpeg subprocess (not a Python library). Gracefully degrades to GIF-only if FFmpeg unavailable. Triggered via `--mp4`, which implies `--video`.
+MP4 uses FFmpeg subprocess (not a Python library). Triggered via `--mp4`, which implies `--video`. `Mp4Writer` pipes raw frames to FFmpeg while `save_gif()` writes the GIF from the same stream, so full-color frames are never kept in memory (Pillow keeps a palette copy of each until the GIF is written, a little over 1 MB at 1080x1080). Without FFmpeg, or when it fails, the GIF is still written and the reason goes to `warnings`.
 
 ## Version & Release
 

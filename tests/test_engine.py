@@ -2,11 +2,19 @@
 
 import tempfile
 import os
-import pytest
-from PIL import Image
+import random
 
-from procedural.engine import Engine
-from procedural.types import Cell
+import pytest
+from PIL import Image, ImageDraw, ImageFilter
+
+from lib.fonts import get_font
+from lib.text import _dilate
+from procedural.engine import Engine, frame_count, gif_timing
+from procedural.flexible import FlexiblePipeline
+from procedural.palette import char_at_value
+from procedural.renderer import buffer_to_image
+from procedural.transforms import TransformedEffect, mirror_quad
+from procedural.types import Cell, Context
 
 
 class SimpleTestEffect:
@@ -141,6 +149,97 @@ class TestSaveGif:
         finally:
             if os.path.exists(output_path):
                 os.unlink(output_path)
+
+
+    @pytest.mark.parametrize("fps", [1, 7, 10, 15, 24, 30, 45, 50, 60])
+    @pytest.mark.parametrize("duration", [0.1, 1.0, 3.0])
+    def test_timing_keeps_the_duration(self, fps, duration):
+        count = frame_count(duration, fps)
+        timing = gif_timing(count, fps)
+        assert abs(sum(ms for _, ms in timing) - count * 1000 / fps) <= 10
+        assert min(ms for _, ms in timing) >= 20
+        shown = [i for i, _ in timing]
+        assert shown == sorted(set(shown)) and shown[-1] < count
+        if fps <= 50:
+            assert shown == list(range(count))
+
+    def test_saved_delays(self, tmp_path):
+        frames = [Image.new("RGB", (8, 8), (i * 16, 0, 0)) for i in range(15)]
+        Engine.save_gif(frames, str(tmp_path / "a.gif"), fps=15)
+        with Image.open(tmp_path / "a.gif") as gif:
+            delays = []
+            for i in range(gif.n_frames):
+                gif.seek(i)
+                delays.append(gif.info["duration"])
+        assert sum(delays) == 1000 and set(delays) == {60, 70}
+
+    def test_iterator_gives_the_same_file(self, tmp_path):
+        frames = [Image.new("RGB", (8, 8), (i * 16, 0, 0)) for i in range(5)]
+        Engine.save_gif(frames, str(tmp_path / "a.gif"), fps=10)
+        Engine.save_gif(iter(frames), str(tmp_path / "b.gif"), fps=10, count=5)
+        assert (tmp_path / "a.gif").read_bytes() == (tmp_path / "b.gif").read_bytes()
+
+    def test_video_frames_are_not_kept(self):
+        pipe = FlexiblePipeline(output_size=(64, 64), internal_size=(16, 16))
+        frames = pipe.iter_video(emotion="joy", seed=1, duration=0.5, fps=10)
+        first = next(frames)
+        assert first.tobytes() == pipe.generate(emotion="joy", seed=1).tobytes()
+        assert len(list(frames)) == 4
+
+
+class TestFastPaths:
+    """提速的写法要和直白的写法结果相同 - Fast code must give what the plain code gives"""
+
+    @pytest.mark.parametrize("gradient", ["default", "blocks", "braille_density"])
+    def test_one_pixel_cells(self, gradient):
+        rng = random.Random(1)
+
+        def color():
+            return tuple(rng.randrange(256) for _ in range(3))
+
+        buffer = [
+            [Cell(rng.randrange(10), color(), color() if rng.random() < 0.7 else None) for _ in range(30)]
+            for _ in range(20)
+        ]
+        expected = Image.new("RGB", (30, 20))
+        draw = ImageDraw.Draw(expected)
+        for y, row in enumerate(buffer):
+            for x, cell in enumerate(row):
+                draw.point((x, y), cell.bg or tuple(c >> 3 for c in cell.fg))
+                char = char_at_value(cell.char_idx / 9.0, gradient)
+                draw.text((x, y), char, fill=cell.fg, font=get_font(1))
+        assert buffer_to_image(buffer, 1, gradient).tobytes() == expected.tobytes()
+
+    def test_colors_out_of_range_are_clipped(self):
+        image = buffer_to_image([[Cell(0, (0, 0, 0), (300, -5, 7))]], 1)
+        assert image.getpixel((0, 0)) == (255, 0, 7)
+
+    @pytest.mark.parametrize("radius", [0, 1, 2, 3, 7, 11])
+    def test_outline(self, radius):
+        glyph = Image.new("L", (90, 90))
+        ImageDraw.Draw(glyph).text((30, 30), "ω", fill=255, font=get_font(32))
+        expected = glyph
+        for _ in range(radius):
+            expected = expected.filter(ImageFilter.MaxFilter(3))
+        assert _dilate(glyph, radius).tobytes() == expected.tobytes()
+
+    def test_mirrored_places_are_computed_once(self):
+        calls = []
+
+        class Counting(SimpleTestEffect):
+            def main(self, x, y, ctx, state):
+                calls.append((x, y))
+                return super().main(x, y, ctx, state)
+
+        effect = TransformedEffect(Counting(), [(mirror_quad, {})])
+        for time in (0.0, 1.0):
+            calls.clear()
+            ctx = Context(width=20, height=20, time=time, frame=0, seed=1, rng=random.Random(1), params={})
+            state = effect.pre(ctx, None)
+            for y in range(20):
+                for x in range(20):
+                    effect.main(x, y, ctx, state)
+            assert len(calls) == len(set(calls)) < 200
 
 
 class TestPostprocessing:

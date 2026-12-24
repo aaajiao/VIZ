@@ -31,7 +31,7 @@ echo '<JSON>' | viz generate --output-dir <dir>
 | `style` | string | Visual style preset (`geometric`/`organic`/`retro`/`psychedelic`/`minimal`/`brutal`/`ethereal`/`glitch`) |
 | `seed` | int | Reproducibility seed -- **vary it**, don't always use 42 |
 | `video` | bool | Output GIF animation |
-| `mp4` | bool | Also output MP4 (requires FFmpeg) |
+| `mp4` | bool | Also output MP4 as `mp4_path` (requires FFmpeg; without it `warnings` says why there is none) |
 | `width` / `height` | int | Output size 120-3840px (default 1080) |
 | `variants` | int | Generate N variants with different seeds |
 

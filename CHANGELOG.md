@@ -40,6 +40,8 @@ All notable changes to this project are documented here.
 - Character gradients are ordered by how much ink each character has in the bundled font, so higher values are always brighter.
 - `flame`, `sand_game`, `slime_dish` and `game_of_life` fill the image from the first frame. They used to start from nothing, so still images were empty. Together with `dyna` they now run at the same speed at any frame rate.
 - `plasma` shows waves instead of a flat gradient, `dyna` shows more than a fraction of a wave, and `donut` is solid at any size and shape. Sand drains at the bottom, so `sand_game` clips keep moving instead of filling up. `donut`, `wireframe_cube` and `sdf_shapes` keep their proportions on non-square canvases.
+- MP4 files have every frame, the right duration and full color. They used to be made from a temporary GIF, which dropped frames and cut colors to 256: a 3 s clip at 15 fps came out as 2.73 s with 41 of 45 frames. A missing or failing FFmpeg is now reported in `warnings`, and never stops the GIF.
+- GIFs play at the requested speed. Delays were rounded down, so 15 fps ran at 16.7 and 60 fps at 100. Above 50 fps, which browsers cannot play, a GIF skips frames and says so in `warnings`.
 - `convert` turns phone photos upright and fits the caption, metrics and timestamp to the width of the image; `warnings` names what had to be cut or left out.
 - The docs and the skill list the real effect parameters, defaults, mask names and emotion values. The options they described but that never existed (`filter`, `--filter-mode`) are gone.
 
@@ -50,9 +52,12 @@ All notable changes to this project are documented here.
 - The `generate` output has `vad`, the emotion vector that was used.
 - `capabilities` lists the parameters of every effect with their defaults (`effect_params`) and allowed values (`effect_param_choices`). Wrong values, unknown post-FX and mask parameters, and `name:value` parts without a `=` are errors.
 - `mp4` as an input field. It implies `video`.
+- `FlexiblePipeline.iter_video()` yields frames one by one, and `Mp4Writer` encodes them as they come. The CLI uses both, so frames are no longer all held in full color. The GIF writer still keeps a little over 1 MB per 1080x1080 frame until the end.
 
 ### Changed
 
+- Rendering takes about half the time.
+- `FlexiblePipeline.last_frames` is gone; `generate_video()` returns the frames.
 - Old seeds render differently: effects can now be `cppn`, emotion text gives other vectors, overlays, masks and `sdf_shapes` draw what they were meant to, and colors, layouts, text and the effects named above have changed.
 - License metadata now covers the bundled font and ported code: `MIT AND OFL-1.1 AND Apache-2.0`, with `THIRD_PARTY_NOTICES.md` and the licence texts in the package. VIZ's own code stays MIT.
 - The version is stored only in `viz_version.py`. The `VERSION` file is gone.
