@@ -774,6 +774,10 @@ class FlexiblePipeline:
         """
         把压住中心脸的小脸往外推 - Push faces outward until they clear the central one
 
+        中心脸很宽时，左右的小脸推到画布边缘还是会压住，这时改为上下移。
+        Beside a wide central face the edge of the canvas comes first; such a face
+        moves up or down instead.
+
         参数:
             faces: 周围的颜文字精灵
             center_box: 中心脸占的范围，见 _face_box()
@@ -788,9 +792,13 @@ class FlexiblePipeline:
             if distance < 1:
                 # 正好在中心，按序号分散方向 - Exactly at the centre: spread out by index
                 dx, dy, distance = math.cos(i * 2.4 + 1.2), math.sin(i * 2.4 + 1.2), 1.0
-            for n in range(40):
-                x = start_x + dx / distance * step * n
-                y = start_y + dy / distance * step * n
+            headings = ((dx / distance, dy / distance), (0, 1 if dy > 0 else -1))
+            spots = (
+                (start_x + heading_x * step * n, start_y + heading_y * step * n)
+                for heading_x, heading_y in headings
+                for n in range(40)
+            )
+            for x, y in spots:
                 if not _overlap(self._face_box(face, x, y), center_box, _MARGIN // 2):
                     face.x, face.y = x * unit, y * unit
                     break
