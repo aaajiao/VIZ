@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -223,47 +224,40 @@ class TestInput:
         assert output["results"][0]["seed"] == 3
         assert "warnings" not in output
 
-    def _with_pipe(self, monkeypatch, write):
-        """把 sys.stdin 换成一个管道，write 决定往里写什么"""
+    @pytest.fixture
+    def stdin_pipe(self, monkeypatch):
+        """把 sys.stdin 换成管道，返回写入端"""
         read_fd, write_fd = os.pipe()
-        monkeypatch.setattr(sys, "stdin", os.fdopen(read_fd))
-        write(write_fd)
-        return write_fd
-
-    def test_silent_open_pipe_does_not_hang(self, monkeypatch):
-        write_fd = self._with_pipe(monkeypatch, lambda fd: None)
-        try:
-            warnings = []
+        with os.fdopen(read_fd) as reader, os.fdopen(write_fd, "wb", buffering=0) as writer:
+            monkeypatch.setattr(sys, "stdin", reader)
             monkeypatch.setattr(viz_cli, "_STDIN_WAIT_SECONDS", 0.2)
-            assert viz_cli._load_input(None, warnings) == {}
-            assert len(warnings) == 1 and "--input -" in warnings[0]
-        finally:
-            os.close(write_fd)
+            yield writer
 
-    def test_waits_for_eof_once_data_starts(self, monkeypatch):
-        write_fd = self._with_pipe(monkeypatch, lambda fd: os.write(fd, b'{"seed":'))
-        import threading
+    def test_silent_open_pipe_does_not_hang(self, stdin_pipe):
+        warnings = []
+        assert viz_cli._load_input(None, warnings) == {}
+        assert len(warnings) == 1 and "--input -" in warnings[0]
+
+    def test_waits_for_eof_once_data_starts(self, stdin_pipe):
+        stdin_pipe.write(b'{"seed":')
 
         def finish():
-            os.write(write_fd, b" 9}")
-            os.close(write_fd)
+            stdin_pipe.write(b" 9}")
+            stdin_pipe.close()
 
         timer = threading.Timer(0.5, finish)
         timer.start()
-        monkeypatch.setattr(viz_cli, "_STDIN_WAIT_SECONDS", 0.2)
         assert viz_cli._load_input(None, []) == {"seed": 9}
         timer.join()
 
     @pytest.mark.skipif(sys.platform == "win32", reason="no non-blocking pipes")
-    def test_non_blocking_pipe_is_read_to_the_end(self, monkeypatch):
-        import threading
-
-        write_fd = self._with_pipe(monkeypatch, lambda fd: os.write(fd, b'{"seed":'))
+    def test_non_blocking_pipe_is_read_to_the_end(self, stdin_pipe):
         os.set_blocking(sys.stdin.fileno(), False)
+        stdin_pipe.write(b'{"seed":')
 
         def finish():
-            os.write(write_fd, b" 9}")
-            os.close(write_fd)
+            stdin_pipe.write(b" 9}")
+            stdin_pipe.close()
 
         timer = threading.Timer(0.3, finish)
         timer.start()
@@ -312,6 +306,7 @@ class TestStdoutIsJson:
         source.write_text("{}")
         monkeypatch.setattr(sys, closed, None)
         viz_cli.main([*args, "--input", str(source)])
+        getattr(sys, closed).close()
         out = capfd.readouterr().out
         if closed == "stderr":
             assert json.loads(out)["status"] == "ok"

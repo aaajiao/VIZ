@@ -1,4 +1,4 @@
-"""
+r"""
 10 PRINT 迷宫图案 - 10 PRINT Maze Pattern
 
 经典 Commodore 64 的 10 PRINT CHR$(205.5+RND(1)); : GOTO 10 迷宫效果。

@@ -220,46 +220,46 @@ class TestEffectsAnimation:
         effect = get_effect("plasma")
         img1 = engine.render_frame(effect, time=0.0, seed=42)
         img2 = engine.render_frame(effect, time=1.0, seed=42)
-        assert list(img1.getdata()) != list(img2.getdata())
+        assert img1.tobytes() != img2.tobytes()
 
     def test_wave_animates(self, engine):
         effect = get_effect("wave")
         img1 = engine.render_frame(effect, time=0.0, seed=42)
         img2 = engine.render_frame(effect, time=1.0, seed=42)
-        assert list(img1.getdata()) != list(img2.getdata())
+        assert img1.tobytes() != img2.tobytes()
 
     def test_game_of_life_animates(self, engine):
         effect = get_effect("game_of_life")
         img1 = engine.render_frame(effect, time=0.0, seed=42)
         img2 = engine.render_frame(effect, time=1.0, seed=42)
-        assert list(img1.getdata()) != list(img2.getdata())
+        assert img1.tobytes() != img2.tobytes()
 
     def test_donut_animates(self, engine):
         effect = get_effect("donut")
         img1 = engine.render_frame(effect, time=0.0, seed=42)
         img2 = engine.render_frame(effect, time=1.0, seed=42)
-        assert list(img1.getdata()) != list(img2.getdata())
+        assert img1.tobytes() != img2.tobytes()
 
     def test_wireframe_cube_animates(self, engine):
         effect = get_effect("wireframe_cube")
         img1 = engine.render_frame(effect, time=0.0, seed=42)
         img2 = engine.render_frame(effect, time=1.0, seed=42)
-        assert list(img1.getdata()) != list(img2.getdata())
+        assert img1.tobytes() != img2.tobytes()
 
     def test_ten_print_animates(self, engine):
         effect = get_effect("ten_print")
         img1 = engine.render_frame(effect, time=0.0, seed=42)
         img2 = engine.render_frame(effect, time=1.0, seed=42)
-        assert list(img1.getdata()) != list(img2.getdata())
+        assert img1.tobytes() != img2.tobytes()
 
     def test_dyna_animates(self, engine):
         effect = get_effect("dyna")
         img1 = engine.render_frame(effect, time=0.0, seed=42)
         img2 = engine.render_frame(effect, time=1.0, seed=42)
-        assert list(img1.getdata()) != list(img2.getdata())
+        assert img1.tobytes() != img2.tobytes()
 
     def test_sand_game_animates(self, engine):
         effect = get_effect("sand_game")
         img1 = engine.render_frame(effect, time=0.0, seed=42)
         img2 = engine.render_frame(effect, time=1.0, seed=42)
-        assert list(img1.getdata()) != list(img2.getdata())
+        assert img1.tobytes() != img2.tobytes()

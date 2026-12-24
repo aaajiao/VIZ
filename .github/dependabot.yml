@@ -1,0 +1,12 @@
+version: 2
+
+updates:
+  # 没有 uv 条目：Dependabot 自带的 uv 版本和 pyproject.toml 里的 required-version 不同，跑不起来
+  # No uv entry: Dependabot bundles a uv that required-version in pyproject.toml rejects
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

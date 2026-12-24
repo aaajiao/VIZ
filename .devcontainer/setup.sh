@@ -7,9 +7,9 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 export UV_PROJECT_ENVIRONMENT="$PROJECT_DIR/.venv"
-VIZ_UV_VERSION="0.13.7"
+VIZ_UV_VERSION="$(sed -n 's/^required-version = "==\(.*\)"$/\1/p' pyproject.toml)"
 
-# Use the same uv release as pyproject.toml and CI; do not modify shell profiles.
+# Use the uv release pinned in pyproject.toml, as CI does; do not modify shell profiles.
 if ! command -v uv >/dev/null 2>&1 || [ "$(uv --version | cut -d ' ' -f 2)" != "$VIZ_UV_VERSION" ]; then
     installer="$(mktemp)"
     trap 'rm -f "$installer"' EXIT

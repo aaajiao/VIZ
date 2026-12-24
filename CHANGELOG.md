@@ -23,9 +23,30 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- License metadata now covers the bundled font and ported code: `MIT AND OFL-1.1 AND Apache-2.0`, with `THIRD_PARTY_NOTICES.md` and the licence texts in the package. VIZ's own code stays MIT.
+- The version is stored only in `viz_version.py`. The `VERSION` file is gone.
+- Releases check the tag against the version, run the full test suite, build once, and publish the same files to PyPI and GitHub with the changelog entry as release notes.
+- CI also runs on macOS and Windows and tests MP4 output. Actions are pinned to commit SHAs and Dependabot proposes updates monthly.
+- Develop and release with uv 0.14.0.
+- README images and links use full URLs, so they also work on PyPI.
 - Adopt Python 3.15 as the minimum supported version, with CPython 3.15.2 as the development and CI baseline and Pillow 13 as the runtime dependency baseline.
 - Record runtime, test and build dependencies in `uv.lock`; use the same locked environment for local development, CI and release builds.
 - Run CLI subprocess tests with the test interpreter and verify the built wheel outside the source checkout, including its bundled font and PNG rendering.
+
+## 0.8.0 - 2026-04-10
+
+Every seed now produces its own visual configuration. Seeds from 0.7.0 render differently.
+
+### Added
+
+- Procedural palettes: each seed gets its own 16-color palette, and all effects take their colors from it.
+- 8 style presets as a middle layer between emotion-only input and Director Mode: `geometric`, `organic`, `retro`, `psychedelic`, `minimal`, `brutal`, `ethereal`, `glitch`.
+- 8 more named emotions, 34 in total, with wider visual parameter ranges.
+
+### Changed
+
+- The grammar picks effects, gradients, layouts, decorations, post-FX, transforms and composition modes almost uniformly at random. Emotion shifts the odds by at most 20% instead of deciding the choice.
+- The brightness floor depends on the emotion (0.08-0.40), the final filter is one of sharpen, blur, detail or none, and contrast ranges from 0.7 to 1.8.
 
 ## 0.7.0 - 2026-04-10
 

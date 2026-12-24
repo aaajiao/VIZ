@@ -6,8 +6,8 @@
 PNG/GIF/MP4 ASCII art. Variable resolution (default 1080x1080, up to 3840px), custom palettes, kaomoji, procedural effects, emotion-driven styles. Pure Python 3 + Pillow.
 
 <p align="center">
-  <img src="assets/viz_20260211_121447.png" width="480" alt="VIZ static output" />
-  <img src="assets/viz_20260211_121607.gif" width="480" alt="VIZ animated output" />
+  <img src="https://raw.githubusercontent.com/aaajiao/VIZ/main/assets/viz_20260211_121447.png" width="480" alt="VIZ static output" />
+  <img src="https://raw.githubusercontent.com/aaajiao/VIZ/main/assets/viz_20260211_121607.gif" width="480" alt="VIZ animated output" />
 </p>
 
 ## Install
@@ -137,7 +137,7 @@ Combinatorial space: 17 effects x 86 variants x 9 transforms x 7 postfx x 6 mask
 }
 ```
 
-Emotion drives all visual choices. `vocabulary` overrides specific visual assets (particles, kaomoji moods, decoration chars). Full field reference in [docs/ai-integration.md](docs/ai-integration.md).
+Emotion drives all visual choices. `vocabulary` overrides specific visual assets (particles, kaomoji moods, decoration chars). Full field reference in [docs/ai-integration.md](https://github.com/aaajiao/VIZ/blob/main/docs/ai-integration.md).
 
 ## Output
 
@@ -164,7 +164,7 @@ viz generate --emotion euphoria --seed 100 \
   --output-dir ./runs/director-euphoria
 ```
 
-Details in [docs/composition.md](docs/composition.md).
+Details in [docs/composition.md](https://github.com/aaajiao/VIZ/blob/main/docs/composition.md).
 
 ## Project Structure
 
@@ -189,16 +189,16 @@ skills/viz-ascii-art/           # AgentSkills integration
 
 | Doc | Content |
 |-----|---------|
-| [ai-integration.md](docs/ai-integration.md) | **Start here.** JSON protocol, capabilities, examples |
-| [flexible.md](docs/flexible.md) | VAD model, grammar, SceneSpec |
-| [composition.md](docs/composition.md) | Transforms, masks, PostFX, variants |
-| [effects.md](docs/effects.md) | 17 effects with params |
-| [kaomoji.md](docs/kaomoji.md) | 22 moods, 336 faces |
-| [box_chars.md](docs/box_chars.md) | 73 gradients, 37 charsets |
+| [ai-integration.md](https://github.com/aaajiao/VIZ/blob/main/docs/ai-integration.md) | **Start here.** JSON protocol, capabilities, examples |
+| [flexible.md](https://github.com/aaajiao/VIZ/blob/main/docs/flexible.md) | VAD model, grammar, SceneSpec |
+| [composition.md](https://github.com/aaajiao/VIZ/blob/main/docs/composition.md) | Transforms, masks, PostFX, variants |
+| [effects.md](https://github.com/aaajiao/VIZ/blob/main/docs/effects.md) | 17 effects with params |
+| [kaomoji.md](https://github.com/aaajiao/VIZ/blob/main/docs/kaomoji.md) | 22 moods, 336 faces |
+| [box_chars.md](https://github.com/aaajiao/VIZ/blob/main/docs/box_chars.md) | 73 gradients, 37 charsets |
 
 ## Development
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) **0.13.7** first. `.python-version` selects CPython 3.15.2; uv can download it if it is not installed. `uv.lock` records exact runtime and development dependencies, including their distribution hashes. `.venv/` is generated locally and is not committed.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) **0.14.0** first. `.python-version` selects CPython 3.15.2; uv can download it if it is not installed. `uv.lock` records exact runtime and development dependencies, including their distribution hashes. `.venv/` is generated locally and is not committed.
 
 ```bash
 git clone https://github.com/aaajiao/VIZ.git
@@ -223,7 +223,7 @@ Runtime dependency: `Pillow>=13.0.0` (the exact development version is locked). 
 
 ## License
 
-MIT - see [LICENSE](LICENSE)
+MIT - see [LICENSE](https://github.com/aaajiao/VIZ/blob/main/LICENSE). The bundled GNU Unifont font (SIL OFL 1.1) and the parts ported from play.core (Apache-2.0) keep their own licences, see [THIRD_PARTY_NOTICES.md](https://github.com/aaajiao/VIZ/blob/main/THIRD_PARTY_NOTICES.md).
 
 ## Reference
 

@@ -11,7 +11,7 @@ ASCII art visualization toolkit producing 1080x1080 PNG/GIF/MP4 images with kaom
 **This repository now uses `main` as the only long-lived branch.** Land changes on `main` unless a temporary feature branch is explicitly needed.
 
 ```bash
-# Create the locked CPython 3.15.2 editable dev environment (uv 0.13.7)
+# Create the locked CPython 3.15.2 editable dev environment (uv 0.14.0)
 uv sync --locked --extra dev
 
 # Run all tests
@@ -125,14 +125,16 @@ MP4 uses FFmpeg subprocess (not a Python library). Gracefully degrades to GIF-on
 
 ## Version & Release
 
-Version lives in three files — all must match:
-1. `viz_version.py` → `__version__` (imported by `viz.py` and tests)
-2. `pyproject.toml` → `version`
-3. `VERSION` (root, plain text)
+`viz_version.py` -> `__version__` is the only place that stores the version. `pyproject.toml` reads it at build time and `viz capabilities` reads it at run time.
 
-`viz.py capabilities` reads `__version__` dynamically.
+Release:
+1. Set `__version__` in `viz_version.py`.
+2. In `CHANGELOG.md`, rename `## Unreleased` to `## X.Y.Z - YYYY-MM-DD` and start a new empty `## Unreleased`.
+3. Land both on `main`, then `git tag vX.Y.Z` + `git push origin vX.Y.Z`.
 
-Release: push to `main`, then `git tag v{X.Y.Z}` + `git push origin v{X.Y.Z}`. The `v*` tag triggers `.github/workflows/release.yml` → build → GitHub Release + PyPI publish.
+The `v*` tag triggers `.github/workflows/release.yml`: check that the tag matches the version and that the changelog has an entry -> run `test.yml`, which also builds once -> publish those files to PyPI -> create the GitHub Release with the same files and the changelog entry as its text.
+
+`pyproject.toml` `required-version` is the only uv pin that CI and the Dev Container read; when changing it, also update the number shown in `README.md` and this file. GitHub Actions are pinned to commit SHAs with the version in a comment; Dependabot proposes updates monthly.
 
 ## Further Reference
 

@@ -1,2 +1,6 @@
 include .python-version
 include uv.lock
+# tests/ 要读这些文件 - The tests read these files
+include AGENTS.md CHANGELOG.md
+graft .github
+include scripts/*.py
