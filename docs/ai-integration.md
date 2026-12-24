@@ -124,8 +124,8 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
 | `video` | bool | false | 输出 GIF 动画 |
-| `mp4` | bool | false | 同时输出 MP4（需要 FFmpeg），自动打开 `video` |
-| `duration` | float | 3.0 | GIF 时长（秒） |
+| `mp4` | bool | false | 同时输出 MP4（需要 FFmpeg），自动打开 `video`。没装 FFmpeg 或编码失败时仍然输出 GIF，原因写进 `warnings` |
+| `duration` | float | 3.0 | 动画时长（秒，0.1-30） |
 | `fps` | int | 15 | 帧率 |
 | `variants` | int | 1 | 生成多个变体 |
 | `width` | int | 1080 | 输出宽度（120-3840 像素） |
@@ -428,6 +428,8 @@ echo '{"emotion": "euphoria", "width": 1080, "height": 1920}' | python3 viz.py g
   "resolution": [1080, 1080]
 }
 ```
+
+动画的条目还有 `duration` 和 `fps`，生成了 MP4 时再加 `mp4_path`（MP4 文件的路径）。GIF 最多每秒播 50 帧，`fps` 更高时会跳过一部分帧，总时长不变；MP4 保留全部帧和颜色。
 
 `vad` 是实际使用的情绪向量。情绪来自 `vad` 或文本推断时，`emotion` 是 `null`。
 

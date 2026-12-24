@@ -52,6 +52,7 @@ import math
 import os
 import random
 import sys
+from collections.abc import Iterator
 from typing import Any, cast
 
 from PIL import Image
@@ -135,7 +136,6 @@ class FlexiblePipeline:
 
         self._rng = random.Random(seed)
         self._color_space = ContinuousColorSpace()
-        self.last_frames: list[Image.Image] | None = None
         self.warnings: list[str] = []
 
     def generate(
@@ -180,6 +180,49 @@ class FlexiblePipeline:
 
         return img
 
+    def iter_video(
+        self,
+        text: str | None = None,
+        emotion: str | None = None,
+        emotion_vector: EmotionVector | None = None,
+        seed: int | None = None,
+        title: str | None = None,
+        duration: float = 3.0,
+        fps: int = 15,
+        content: dict[str, Any] | None = None,
+        overrides: dict[str, Any] | None = None,
+    ) -> Iterator[Image.Image]:
+        """
+        逐帧生成动画，不保留已经产出的帧 - Yield an animation frame by frame
+
+        参数同 generate_video()。共 frame_count(duration, fps) 帧。长视频边渲染边保存时用它::
+
+            frames = pipe.iter_video(emotion="joy", duration=30, fps=30)
+            Engine.save_gif(frames, "output.gif", fps=30, count=frame_count(30, 30))
+        """
+        if seed is None:
+            seed = self._rng.randint(0, 999999)
+
+        engine, frame_args = self._build_scene(
+            text, emotion, emotion_vector, seed, title, content, overrides
+        )
+        base_params = frame_args.pop("params")
+        overrides = overrides or {}
+        fixed = frozenset(overrides.get("params") or ()) | frozenset(
+            overrides.get("mask_params") or ()
+        )
+
+        # 参数从第 0 帧开始漂移，所以第 0 帧就是同一种子的 PNG
+        # Parameters drift from frame 0, so frame 0 is the PNG of the same seed
+        for i in range(frame_count(duration, fps)):
+            t = i / fps
+            yield engine.render_frame(
+                time=t,
+                frame=i,
+                params=self._drift_params(base_params, t, seed, fixed),
+                **frame_args,
+            )
+
     def generate_video(
         self,
         text: str | None = None,
@@ -204,37 +247,16 @@ class FlexiblePipeline:
         返回:
             帧列表
         """
-        if seed is None:
-            seed = self._rng.randint(0, 999999)
-
-        engine, frame_args = self._build_scene(
-            text, emotion, emotion_vector, seed, title, content, overrides
-        )
-        base_params = frame_args.pop("params")
-        overrides = overrides or {}
-        fixed = frozenset(overrides.get("params") or ()) | frozenset(
-            overrides.get("mask_params") or ()
-        )
-
-        # 渲染每帧。参数从第 0 帧开始漂移，所以第 0 帧就是同一种子的 PNG
-        # Parameters drift from frame 0, so frame 0 is the PNG of the same seed
-        frames = []
-        for i in range(frame_count(duration, fps)):
-            t = i / fps
-            frames.append(
-                engine.render_frame(
-                    time=t,
-                    frame=i,
-                    params=self._drift_params(base_params, t, seed, fixed),
-                    **frame_args,
-                )
+        frames = list(
+            self.iter_video(
+                text, emotion, emotion_vector, seed, title, duration, fps, content, overrides
             )
+        )
 
         if output_path:
             os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
             Engine.save_gif(frames, output_path, fps=fps)
 
-        self.last_frames = frames
         return frames
 
     def generate_variants(

@@ -40,6 +40,7 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Callable
+from operator import mul
 from typing import Any
 
 from procedural.types import Context, Cell, Buffer
@@ -160,17 +161,10 @@ class CPPNEffect(BaseEffect):
         """前向传播"""
         x = inputs
         for weights, activation in self.layers:
-            x = [
-                activation(sum(w * v for w, v in zip(row, x)))
-                for row in weights
-            ]
+            x = [activation(sum(map(mul, row, x))) for row in weights]
 
         # 输出层用 tanh 限制范围到 [-1, 1]
-        out = [
-            math.tanh(sum(w * v for w, v in zip(row, x)))
-            for row in self.output_weights
-        ]
-        return out
+        return [math.tanh(sum(map(mul, row, x))) for row in self.output_weights]
 
     def pre(self, ctx: Context, buffer: Buffer) -> dict[str, Any]:
         """预处理: 提取色温/饱和度参数"""

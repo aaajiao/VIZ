@@ -39,8 +39,12 @@
     img_large.save('/workspace/media/test.png')
 """
 
+from functools import lru_cache
+from itertools import chain
+
 from PIL import Image, ImageDraw, ImageStat
-from .types import Buffer, Cell
+
+from .types import Buffer
 from .palette import char_at_value
 
 try:
@@ -53,6 +57,53 @@ __all__ = [
     "lift_levels",
     "upscale_image",
 ]
+
+
+def _color_plane(colors, size) -> Image.Image:
+    """把一串 RGB 颜色排成图像 - Lay a run of RGB colors out as an image"""
+    values = list(chain.from_iterable(colors))
+    try:
+        data = bytes(values)
+    except ValueError:  # 超出 0-255 的分量截断 - Clip components outside 0-255
+        data = bytes(min(255, max(0, v)) for v in values)
+    return Image.frombytes("RGB", size, data)
+
+
+def _cells_to_pixels(buffer: Buffer, gradient_name: str) -> Image.Image:
+    """
+    每个字符一个像素的快速路径 - The fast path for one pixel per character
+
+    一个像素大的字形只剩覆盖率，所以画面就是前景色按覆盖率叠在背景色上，
+    整张图一次合成，不用逐格画矩形和文字。
+    A glyph one pixel big is just its coverage, so the picture is the foreground
+    laid over the background by that much. One composite replaces a rectangle and
+    a text call per cell.
+    """
+    size = (len(buffer[0]), len(buffer))
+    cells = list(chain.from_iterable(buffer))
+    coverage = {
+        idx: _pixel_coverage(char_at_value(idx / 9.0, gradient_name))
+        for idx in {cell.char_idx for cell in cells}
+    }
+    front = _color_plane((cell.fg for cell in cells), size)
+    # bg=None 时用 fg 的暗色填充，避免纯黑
+    back = _color_plane(
+        (
+            cell.bg if cell.bg is not None else (cell.fg[0] >> 3, cell.fg[1] >> 3, cell.fg[2] >> 3)
+            for cell in cells
+        ),
+        size,
+    )
+    mask = Image.frombytes("L", size, bytes(coverage[cell.char_idx] for cell in cells))
+    return Image.composite(front, back, mask)
+
+
+@lru_cache(maxsize=None)
+def _pixel_coverage(char: str) -> int:
+    """一个像素大的字形有多浓 (0-255) - How dense a glyph is when one pixel big"""
+    pixel = Image.new("L", (1, 1))
+    ImageDraw.Draw(pixel).text((0, 0), char, fill=255, font=get_font(1))
+    return pixel.getpixel((0, 0))
 
 
 def buffer_to_image(
@@ -86,6 +137,9 @@ def buffer_to_image(
     """
     if not buffer or not buffer[0]:
         raise ValueError("Buffer is empty")
+
+    if char_size == 1:
+        return _cells_to_pixels(buffer, gradient_name)
 
     # 计算图像尺寸
     rows = len(buffer)

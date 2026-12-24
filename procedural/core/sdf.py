@@ -102,16 +102,20 @@ def sd_line(p, a, b):
     返回:
         无符号距离 (float, 始终 >= 0)
     """
-    pa = p - a
-    ba = b - a
+    # 线框每个像素要算 12 条边，直接用浮点数，不建中间向量
+    # A wireframe asks for 12 edges per pixel, so plain floats instead of vectors
+    ax, ay = a.x, a.y
+    pax, pay = p.x - ax, p.y - ay
+    bax, bay = b.x - ax, b.y - ay
     # 投影比例，限制在 [0, 1]
-    ba_len_sq = ba.x * ba.x + ba.y * ba.y
+    ba_len_sq = bax * bax + bay * bay
     if ba_len_sq < 1e-10:
-        return length(pa)
-    t = max(0.0, min(1.0, (pa.x * ba.x + pa.y * ba.y) / ba_len_sq))
-    # 最近点
-    closest = Vec2(a.x + t * ba.x, a.y + t * ba.y)
-    return length(p - closest)
+        return math.sqrt(pax * pax + pay * pay)
+    t = max(0.0, min(1.0, (pax * bax + pay * bay) / ba_len_sq))
+    # 到最近点的距离
+    dx = p.x - (ax + t * bax)
+    dy = p.y - (ay + t * bay)
+    return math.sqrt(dx * dx + dy * dy)
 
 
 def sd_ring(p, center, radius, thickness):

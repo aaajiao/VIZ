@@ -220,24 +220,44 @@ class TransformedEffect:
         """
         self.inner = inner_effect
         self.transforms = transforms
+        self._ctx = None
+        self._chain = []
+        self._cells = []
+
+    def _start_frame(self, ctx):
+        """算出这一帧的变换参数 - Work out the transform parameters of this frame"""
+        self._ctx = ctx
+        self._chain = [
+            (fn, _resolve_animated_kwargs(kwargs, ctx.time)) for fn, kwargs in self.transforms
+        ]
+        self._cells = [None] * max(1, ctx.width * ctx.height)
 
     def pre(self, ctx, buffer):
         """预处理阶段 - 委托给内部效果"""
+        self._start_frame(ctx)
         return self.inner.pre(ctx, buffer)
 
     def main(self, x, y, ctx, state):
         """主渲染阶段 - 应用变换链后委托给内部效果"""
+        if ctx is not self._ctx:
+            self._start_frame(ctx)
         u = x / ctx.width if ctx.width > 0 else 0.0
         v = y / ctx.height if ctx.height > 0 else 0.0
 
-        for fn, kwargs in self.transforms:
-            resolved = _resolve_animated_kwargs(kwargs, ctx.time)
-            u, v = fn(u, v, **resolved)
+        for fn, kwargs in self._chain:
+            u, v = fn(u, v, **kwargs)
 
         # Clamp and convert back to pixel coords
         tx = int(clamp(u * ctx.width, 0, ctx.width - 1))
         ty = int(clamp(v * ctx.height, 0, ctx.height - 1))
-        return self.inner.main(tx, ty, ctx, state)
+
+        # 镜像和平铺会反复取到同一个位置，内部效果每处只算一次
+        # Mirrors and tiles ask for the same place again and again; compute each once
+        spot = ty * ctx.width + tx
+        cell = self._cells[spot]
+        if cell is None:
+            cell = self._cells[spot] = self.inner.main(tx, ty, ctx, state)
+        return cell
 
     def post(self, ctx, buffer, state):
         """后处理阶段 - 委托给内部效果"""

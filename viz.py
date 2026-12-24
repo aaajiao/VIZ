@@ -805,6 +805,7 @@ def cmd_generate(args):
     """
     import random
 
+    from procedural.engine import Engine, Mp4Writer, frame_count
     from procedural.flexible import FlexiblePipeline
     from procedural.flexible.grammar import MAX_DRAWN_METRICS
     from lib.content import make_content, content_has_data
@@ -884,6 +885,11 @@ def cmd_generate(args):
         unused = [name for name in ("duration", "fps") if content_data.get(name) is not None]
         if unused:
             content_warnings.append(f"{', '.join(unused)} ignored: set video to get an animation")
+    if is_video and fps > 50:
+        content_warnings.append(
+            f"GIF cannot play more than 50 frames per second, so it skips some of the {fps}"
+            + ("; the MP4 has them all" if want_mp4 else "")
+        )
 
     title_text = str(content["title"]) if content.get("title") else None
 
@@ -921,7 +927,6 @@ def cmd_generate(args):
             "seed": variant_seed,
             "title": title_text,
             "content": pipeline_content,
-            "output_path": output_path,
             "overrides": variant_overrides or None,
         }
         result_entry: dict[str, Any] = {
@@ -932,19 +937,26 @@ def cmd_generate(args):
 
         try:
             if is_video:
-                pipe.generate_video(duration=duration, fps=fps, **render_args)
                 result_entry["duration"] = duration
                 result_entry["fps"] = fps
 
+                # 边渲染边编码。GIF 写完之前，每帧还会留一份调色板图（1080×1080 时略多于 1 MB）
+                # Encode while rendering. Until the GIF is written, a palette copy of
+                # each frame stays in memory (a little over 1 MB at 1080x1080).
+                frames = pipe.iter_video(duration=duration, fps=fps, **render_args)
+                count = frame_count(duration, fps)
                 if want_mp4:
-                    from procedural.engine import Engine
-
                     mp4_path = output_base + ".mp4"
-                    frames = pipe.last_frames
-                    if frames and Engine.save_mp4(frames, mp4_path, fps=fps):
+                    with Mp4Writer(mp4_path, fps=fps) as mp4:
+                        Engine.save_gif(mp4.tee(frames), output_path, fps=fps, count=count)
+                    if mp4.error:
+                        content_warnings.append(f"no MP4 for seed {variant_seed}: {mp4.error}")
+                    else:
                         result_entry["mp4_path"] = os.path.abspath(mp4_path)
+                else:
+                    Engine.save_gif(frames, output_path, fps=fps, count=count)
             else:
-                pipe.generate(**render_args)
+                pipe.generate(output_path=output_path, **render_args)
         except BaseException:
             for ext in (".json", ".png", ".gif", ".mp4"):
                 if os.path.exists(output_base + ext):
@@ -1112,7 +1124,8 @@ def cmd_capabilities(args):
         "output_schema": {
             "generate": {
                 "status": "string (ok|error)",
-                "results": "list[{path, seed, format, ...}] - always an array, even for single result",
+                "results": "list[{path, seed, format, duration, fps, mp4_path}] - always an array, even "
+                "for single result; duration and fps only for GIF, mp4_path only when an MP4 was made",
                 "emotion": "string|null - emotion name, null when vad or text set the mood",
                 "vad": "[V, A, D] - the emotion vector used",
                 "resolution": "[width, height] - actual output resolution",
