@@ -11,7 +11,7 @@ ASCII art visualization toolkit producing 1080x1080 PNG/GIF/MP4 images with kaom
 **This repository now uses `main` as the only long-lived branch.** Land changes on `main` unless a temporary feature branch is explicitly needed.
 
 ```bash
-# Create the locked CPython 3.15.2 editable dev environment (uv 0.14.0)
+# Create the locked CPython 3.15.3 editable dev environment (uv 0.14.0)
 uv sync --locked --extra dev
 
 # Run all tests
@@ -30,7 +30,7 @@ uv run --locked --extra dev pytest tests/test_emotion.py::TestEmotionAnchors::te
 uv run --locked viz generate --emotion euphoria --seed 42 --output-dir ./media
 ```
 
-Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported version, `.python-version` pins CPython 3.15.2, and `uv.lock` records runtime/test/build dependencies. Runtime dependency is `Pillow>=13.0.0`. Keep the exact build backend requirements aligned with the `dev` extra. Use `--locked` to detect dependency drift and `--no-isolation` to build with the locked backend. CI runs on `main`, builds an sdist and wheel on the pinned interpreter, and smoke-tests the wheel outside the source checkout. Do not commit `.venv/` or generated distributions.
+Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported version, `.python-version` pins CPython 3.15.3, and `uv.lock` records runtime/test/build dependencies. Runtime dependency is `Pillow>=13.0.0`. Keep the exact build backend requirements aligned with the `dev` extra. Use `--locked` to detect dependency drift and `--no-isolation` to build with the locked backend. CI runs on `main`, builds an sdist and wheel on the pinned interpreter, and smoke-tests the wheel outside the source checkout. Do not commit `.venv/` or generated distributions.
 
 ## Architecture
 

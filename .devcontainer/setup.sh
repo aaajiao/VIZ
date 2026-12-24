@@ -27,7 +27,9 @@ echo "Installing development dependencies..."
 if ! command -v ffmpeg &> /dev/null; then
     echo "Installing FFmpeg..."
     if command -v apt-get &> /dev/null; then
-        sudo apt-get update && sudo apt-get install -y ffmpeg
+        # Two commands: set -e ignores a failure on the left of &&
+        sudo apt-get update
+        sudo apt-get install -y ffmpeg
     elif command -v brew &> /dev/null; then
         brew install ffmpeg
     else

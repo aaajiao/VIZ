@@ -12,7 +12,7 @@ PNG/GIF/MP4 ASCII art. Variable resolution (default 1080x1080, up to 3840px), cu
 
 ## Install
 
-Python **3.15 or newer** is required for the current source tree and the next release. Development and CI use **CPython 3.15.2**.
+Python **3.15 or newer** is required (0.8.0 was the last version for older Pythons). Development and CI use **CPython 3.15.3**.
 
 ```bash
 # Preferred: uv tool
@@ -199,7 +199,7 @@ skills/viz-ascii-art/           # AgentSkills integration
 
 ## Development
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) **0.14.0** first. `.python-version` selects CPython 3.15.2; uv can download it if it is not installed. `uv.lock` records exact runtime and development dependencies, including their distribution hashes. `.venv/` is generated locally and is not committed.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) **0.14.0** first. `.python-version` selects CPython 3.15.3; uv can download it if it is not installed. `uv.lock` records exact runtime and development dependencies, including their distribution hashes. `.venv/` is generated locally and is not committed.
 
 ```bash
 git clone https://github.com/aaajiao/VIZ.git

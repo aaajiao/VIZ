@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Changed
+
+- Develop and release with CPython 3.15.3, and use Ubuntu 26.04 in the dev container.
+
+### Fixed
+
+- The dev container setup stops with an error when FFmpeg cannot be installed. It used to report success.
+
 ## 0.9.0 - 2026-12-24
 
 A repair release: options do what the docs say, the same input gives the same bytes, and text, faces and almost-black backgrounds can be seen. Seeds from 0.8.0 render differently, and Python 3.15 is now required.
