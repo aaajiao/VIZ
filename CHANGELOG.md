@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-24
+
+A newer bundled font. Most seeds from 0.9.0 render the same scene with slightly redrawn faces.
+
 ### Changed
 
 - The bundled font is Unifont-JP 18.0.02 (was 15.1.01). It adds 1,533 characters. Kana and a few Hangul letters are redrawn, so about four in five default images have a face that looks slightly different. ASCII, box-drawing characters and blocks are the same.
