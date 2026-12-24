@@ -1,18 +1,13 @@
 name: Tests
 
+# 只在发布时跑：由 release.yml 调用。也可以在 Actions 页面手动运行。
+# Runs for releases only, called by release.yml. It can also be started by hand from the Actions tab.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:

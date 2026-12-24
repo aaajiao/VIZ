@@ -1,6 +1,6 @@
 # viz - ASCII Art Visualization Toolkit
 
-[![Tests](https://github.com/aaajiao/VIZ/actions/workflows/test.yml/badge.svg)](https://github.com/aaajiao/VIZ/actions/workflows/test.yml)
+[![Release](https://github.com/aaajiao/VIZ/actions/workflows/release.yml/badge.svg)](https://github.com/aaajiao/VIZ/actions/workflows/release.yml)
 [![PyPI version](https://img.shields.io/pypi/v/aaajiao-viz.svg)](https://pypi.org/project/aaajiao-viz/)
 
 PNG/GIF/MP4 ASCII art. Variable resolution (default 1080x1080, up to 3840px), custom palettes, kaomoji, procedural effects, emotion-driven styles. Pure Python 3 + Pillow.
@@ -210,7 +210,7 @@ uv run --locked --extra dev python -m build --no-isolation
 uv run --locked viz --help
 ```
 
-The build command creates an sdist and then builds the wheel from that sdist. `--no-isolation` uses the build frontend, setuptools and wheel versions installed from the lockfile; the backend versions are also pinned in `pyproject.toml`. CI and Release use these same commands.
+The build command creates an sdist and then builds the wheel from that sdist. `--no-isolation` uses the build frontend, setuptools and wheel versions installed from the lockfile; the backend versions are also pinned in `pyproject.toml`. GitHub runs these same commands on Linux, macOS and Windows, but only for a release, so run the tests locally before merging.
 
 For a clean rebuild, close any process using the old environment, remove the generated `.venv/` directory, and run `uv sync --locked --extra dev` again. For an isolated check without replacing `.venv/`, set `UV_PROJECT_ENVIRONMENT` to an empty directory outside the checkout before running the commands above. Use `uv run` for project commands, or activate `.venv` before running the bare `python3` examples in the detailed documentation.
 

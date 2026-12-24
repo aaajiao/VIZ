@@ -30,7 +30,7 @@ uv run --locked --extra dev pytest tests/test_emotion.py::TestEmotionAnchors::te
 uv run --locked viz generate --emotion euphoria --seed 42 --output-dir ./media
 ```
 
-Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported version, `.python-version` pins CPython 3.15.3, and `uv.lock` records runtime/test/build dependencies. Runtime dependency is `Pillow>=13.0.0`. Keep the exact build backend requirements aligned with the `dev` extra. Use `--locked` to detect dependency drift and `--no-isolation` to build with the locked backend. CI runs on `main`, builds an sdist and wheel on the pinned interpreter, and smoke-tests the wheel outside the source checkout. Do not commit `.venv/` or generated distributions.
+Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported version, `.python-version` pins CPython 3.15.3, and `uv.lock` records runtime/test/build dependencies. Runtime dependency is `Pillow>=13.0.0`. Keep the exact build backend requirements aligned with the `dev` extra. Use `--locked` to detect dependency drift and `--no-isolation` to build with the locked backend. CI runs only for a release, not on pull requests or on `main`: run the full test suite locally before merging. At release it tests on Linux, macOS and Windows, builds an sdist and wheel on the pinned interpreter, and smoke-tests the wheel outside the source checkout. `test.yml` can also be started by hand from the Actions tab, for example for a change to a workflow or to platform-specific code. Do not commit `.venv/` or generated distributions.
 
 ## Architecture
 
@@ -141,6 +141,8 @@ Release:
 3. Land both on `main`, then `git tag vX.Y.Z` + `git push origin vX.Y.Z`.
 
 The `v*` tag triggers `.github/workflows/release.yml`: check that the tag matches the version and that the changelog has an entry -> run `test.yml`, which also builds once -> publish those files to PyPI -> create the GitHub Release with the same files and the changelog entry as its text.
+
+If a job got no runner, re-run the failed jobs. If a test fails, nothing has been published yet: fix it on `main`, delete the tag (and its GitHub Release, if there is one), and tag the fixed commit with the same version.
 
 `pyproject.toml` `required-version` is the only uv pin that CI and the Dev Container read; when changing it, also update the number shown in `README.md` and this file. GitHub Actions are pinned to commit SHAs with the version in a comment; Dependabot proposes updates monthly.
 
