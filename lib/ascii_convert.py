@@ -9,18 +9,20 @@ Converts real images to colored ASCII art pixel by pixel.
 
 import math
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageFont
+from PIL import Image, ImageColor, ImageDraw, ImageEnhance, ImageFont
+
+from lib.fonts import get_font
 
 
-# ========== 字符集（按密度从亮到暗）==========
+# ========== 字符集（按笔画密度从疏到密，字形都在自带的 Unifont 里）==========
 CHAR_SETS = {
     "classic": " .'`^\",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
     "simple": " .:-=+*#%@",
     "blocks": " ░▒▓█",
-    "bull": " .+*$↑▲🚀",
-    "bear": " .+*$↓▼📉",
+    "bull": " .+*↑▲$■",
+    "bear": " .+*↓▼$■",
     "numbers": " 0123456789",
-    "money": " .,;:¥$€£₿",
+    "money": " .,:;€£¥$₿",
 }
 
 
@@ -30,7 +32,7 @@ def image_to_ascii_art(
     scale=0.25,
     char_width=8,
     char_height=16,
-    font_size=10,
+    font_size=16,
     rgb_limit=(255, 255, 255),
     saturation=1.0,
     brightness=1.0,
@@ -45,7 +47,7 @@ def image_to_ascii_art(
         char_set: 字符集名称或自定义字符串
         scale: 缩放比例（越小越快）
         char_width/char_height: 每个字符的像素尺寸
-        font_size: 字体大小
+        font_size: 字体大小（默认 16，自带字体正好填满 8x16 的格子）
         rgb_limit: RGB 上限 (r, g, b)
         saturation: 饱和度
         brightness: 亮度
@@ -64,7 +66,13 @@ def image_to_ascii_art(
     else:
         chars = char_set
 
-    char_array = list(chars[::-1])  # 反转（最亮到最暗）
+    # 字用像素自己的颜色画，所以深色背景上越亮的像素用越密的字；浅色背景相反
+    # Glyphs take the pixel's own color, so on a dark background brighter pixels
+    # need denser glyphs. A light background is the other way round.
+    bg_rgb = ImageColor.getrgb(bg_color) if isinstance(bg_color, str) else bg_color
+    if sum(bg_rgb[:3]) > 382:
+        chars = chars[::-1]
+    char_array = list(chars)
     char_length = len(char_array)
     interval = char_length / 256
 
@@ -88,9 +96,9 @@ def image_to_ascii_art(
         if custom_font:
             font = ImageFont.truetype(custom_font, font_size)
         else:
-            font = ImageFont.load_default()
+            font = get_font(font_size)
     except (IOError, OSError):
-        font = ImageFont.load_default()
+        font = get_font(font_size)
 
     # RGB 限制
     max_r, max_g, max_b = rgb_limit
@@ -151,16 +159,8 @@ def add_market_overlay(ascii_image, market_data, font_size=48):
 
     draw = ImageDraw.Draw(ascii_image)
 
-    try:
-        font_large = ImageFont.truetype(
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", font_size
-        )
-        font_small = ImageFont.truetype(
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", font_size // 2
-        )
-    except (IOError, OSError):
-        font_large = ImageFont.load_default()
-        font_small = ImageFont.load_default()
+    font_large = get_font(font_size)
+    font_small = get_font(font_size // 2)
 
     # 标题
     headline = market_data.get("headline", "")
@@ -174,7 +174,7 @@ def add_market_overlay(ascii_image, market_data, font_size=48):
         draw.text(
             (x_offset, height - 50), metric, font=font_small, fill=(200, 200, 200)
         )
-        x_offset += len(metric) * font_size // 3 + 20
+        x_offset += int(draw.textlength(metric, font=font_small)) + 20
 
     # 时间戳
     timestamp = market_data.get("timestamp", "")

@@ -29,7 +29,7 @@ SDF 形状效果 - SDF Shapes Effect
         seed=42, rng=random.Random(42),
         params={
             'shape_count': 5,
-            'shape_type': 'circle',  # 'circle' or 'box'
+            'shape_type': 'circle',  # 'circle', 'box', 'ring' or 'cross'
             'radius_min': 0.05,
             'radius_max': 0.15,
             'smoothness': 0.1,
@@ -46,12 +46,30 @@ from typing import Any
 
 from procedural.types import Context, Cell, Buffer
 from procedural.core.vec import Vec2
-from procedural.core.sdf import sd_circle, sd_box, op_smooth_union
+from procedural.core.sdf import sd_box, sd_circle, sd_ring, op_smooth_union
 from procedural.core.mathx import clamp, map_range
 from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
 from .base import BaseEffect
 
 __all__ = ["SDFShapesEffect"]
+
+# 圆环线宽和十字臂宽，相对形状半径 - Ring stroke and cross arm width, relative to the radius
+_STROKE = 0.25
+
+
+def _shape_distance(shape_type: str, p: Vec2, center: Vec2, radius: float) -> float:
+    """单个形状的有符号距离 - Signed distance to one shape"""
+    if shape_type == "box":
+        return sd_box(p, center, Vec2(radius, radius))
+    if shape_type == "ring":
+        return sd_ring(p, center, radius, radius * _STROKE)
+    if shape_type == "cross":
+        arm = radius * _STROKE
+        return min(
+            sd_box(p, center, Vec2(radius, arm)),
+            sd_box(p, center, Vec2(arm, radius)),
+        )
+    return sd_circle(p, center, radius)
 
 
 class SDFShapesEffect(BaseEffect):
@@ -62,7 +80,7 @@ class SDFShapesEffect(BaseEffect):
 
     参数 (从 ctx.params 读取):
         shape_count: 形状数量 (默认 5, 范围 1-10)
-        shape_type: 形状类型 'circle' 或 'box' (默认 'circle')
+        shape_type: 形状类型 'circle' / 'box' / 'ring' / 'cross' (默认 'circle')
         radius_min: 最小半径 (默认 0.05, 范围 0.02-0.1)
         radius_max: 最大半径 (默认 0.15, 范围 0.1-0.3)
         smoothness: 平滑系数 (默认 0.1, 范围 0.05-0.3，越大越圆滑)
@@ -189,8 +207,9 @@ class SDFShapesEffect(BaseEffect):
         t = ctx.time * speed if animate else 0.0
 
         # === SDF 核心算法 ===
-        # 初始化距离为无穷大
-        d = float("inf")
+        # 不能从无穷大开始合并：inf * 0 是 NaN，会让整个画面变成常数
+        # Do not start the union at infinity: inf * 0 is NaN and flattens the picture
+        d = None
 
         # 遍历所有形状，计算 smooth union
         for shape in shapes:
@@ -206,25 +225,17 @@ class SDFShapesEffect(BaseEffect):
                 center = shape["center"]
 
             # 计算形状的 SDF 距离
-            if shape_type == "circle":
-                d_shape = sd_circle(p, center, shape["radius"])
-            elif shape_type == "box":
-                # 矩形使用半宽高
-                half_size = Vec2(shape["radius"], shape["radius"])
-                d_shape = sd_box(p, center, half_size)
-            else:
-                # 默认使用圆形
-                d_shape = sd_circle(p, center, shape["radius"])
+            d_shape = _shape_distance(shape_type, p, center, shape["radius"])
 
             # 平滑合并
-            d = op_smooth_union(d, d_shape, smoothness)
+            d = d_shape if d is None else op_smooth_union(d, d_shape, smoothness)
 
         # === 距离值映射 ===
         # 将距离映射到 0-1 范围
         # 负值 (内部) → 1.0, 正值 (外部) → 0.0
         # 使用缩放因子控制过渡区域宽度
         scale_factor = 5.0
-        value = clamp(1.0 - d * scale_factor, 0.0, 1.0)
+        value = 0.0 if d is None else clamp(1.0 - d * scale_factor, 0.0, 1.0)
 
         # === 映射到字符 ===
         # 使用 10 级字符梯度 (0-9)

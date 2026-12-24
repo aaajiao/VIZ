@@ -29,7 +29,7 @@ echo '{"emotion":"panic","video":true}' | python3 viz.py generate --output-dir .
 
 **stdout 返回**:
 ```json
-{"status":"ok","results":[{"path":"./runs/market/viz_20260203_120000_s42.png","seed":42,"format":"png"}],"emotion":"euphoria"}
+{"status":"ok","results":[{"path":"./runs/market/viz_20260203_120000_s42.png","seed":42,"format":"png"}],"emotion":"euphoria","vad":[0.9,0.85,0.6],"resolution":[1080,1080]}
 ```
 
 ---
@@ -42,28 +42,29 @@ echo '{"emotion":"panic","video":true}' | python3 viz.py generate --output-dir .
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `emotion` | string | 情绪名称（见下方列表） |
+| `emotion` | string | 情绪名称（见下方列表）。写错名称会报错，不会悄悄变成 neutral |
 | `headline` | string | 主标题文字 |
-| `metrics` | list[string] | 数据指标（如 `["BTC: $92k", "ETH: $4.2k"]`） |
-| `body` | string | 正文文本（用于情绪推断兜底） |
+| `metrics` | list[string] | 数据指标（如 `["BTC: $92k", "ETH: $4.2k"]`），最多画前 4 条 |
+| `body` | string | 正文文本，不画在图上。没有 `emotion` / `vad` 时，和 `headline` 一起用来推断情绪 |
 | `title` | string | 叠加标题 |
-| `timestamp` | string \| null | 时间戳显示。有 `headline`/`metrics`/`body` 时默认画当前时间，传 `null` 不画 |
+| `timestamp` | string \| null | 时间戳显示。有 `headline`/`metrics`/`body` 时默认画当前时间，自己给的值总是会画，传 `null` 不画 |
 
 ### 进阶字段
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `style` | string | 视觉风格预设（`geometric` / `organic` / `retro` / `psychedelic` / `minimal` / `brutal` / `ethereal` / `glitch`） |
-| `vad` | string / list | 直接 VAD 向量，如 `"0.8,0.5,0.3"` 或 `[0.8, 0.5, 0.3]` |
+| `vad` | string / list | 直接 VAD 向量，如 `"0.8,0.5,0.3"` 或 `[0.8, 0.5, 0.3]`，优先于 `emotion` |
 | `effect` | string | 背景效果名称 |
 | `seed` | int | 随机种子（可复现）— 不要总用 42，见下方提示 |
 | `layout` | string | 布局算法 |
 | `decoration` | string | 装饰风格 |
 | `gradient` | string | ASCII 字符梯度 |
-| `color_scheme` | string | 颜色方案名称（`heat` / `rainbow` / `cool` / `matrix` / `plasma` / `ocean` / `fire` / `default`） |
+| `color_scheme` | string | 颜色方案名称（`heat` / `rainbow` / `cool` / `matrix` / `plasma` / `ocean` / `fire`），对所有效果和背景填充都生效。`default` 等于不指定：用 seed 生成的调色板 |
 | `palette` | list[[r,g,b]] | 自定义调色盘（2+ 个 RGB 三元组 0-255），覆盖 `color_scheme` |
-| `overlay` | object | 叠加效果：`{"effect":"wave","blend":"SCREEN","mix":0.3}` |
-| `params` | object | 效果参数微调 |
+| `overlay` | object / string | 叠加效果：`{"effect":"wave","blend":"SCREEN","mix":0.3}`，或只写效果名 |
+| `blend_mode` / `overlay_mix` | string / float | 同 `overlay` 里的 `blend` / `mix`，可以单独给 |
+| `params` | object | 效果参数微调，参数名和默认值见 `viz capabilities` 的 `effect_params` |
 
 ### 导演模式（Director Mode）
 
@@ -71,17 +72,23 @@ echo '{"emotion":"panic","video":true}' | python3 viz.py generate --output-dir .
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `transforms` | list[dict] | 域变换链，如 `[{"type":"kaleidoscope","segments":6}]`；参数可为动画规格 |
-| `postfx` | list[dict] | 后处理链，如 `[{"type":"vignette","strength":0.5,"pulse_speed":0.5}]` |
+| `transforms` | list[dict] | 域变换链，如 `[{"type":"kaleidoscope","segments":6}]`；参数可为动画规格；`[]` 表示不变换 |
+| `postfx` | list[dict] | 后处理链，如 `[{"type":"vignette","strength":0.5,"pulse_speed":0.5}]`；`[]` 表示不处理 |
 | `composition` | string | 合成模式：`blend` / `masked_split` / `radial_masked` / `noise_masked` / `sdf_masked` |
-| `mask` | string | 遮罩类型+参数（CLI 格式：`radial:center_x=0.5,radius=0.3`） |
-| `variant` | string | 强制效果变体名（如 `warped`、`alien`、`turbulent`） |
+| `mask` | string / object | 遮罩类型+参数，如 `"radial:center_x=0.5,radius=0.3"` 或 `{"type":"radial","radius":0.3}`。没写的参数用默认值 |
+| `variant` | string | 强制效果变体名（如 `warped`、`alien`、`turbulent`）。没给 `effect` 时会选一个有这个变体的效果；`effect` 没有这个变体则报错 |
 
-不指定时，文法系统根据情绪参数自动选择最优组合。指定时，精确覆盖文法选择。
+不指定时，文法系统按 seed 随机组合。指定时，精确覆盖文法的选择。
 
-**GIF/视频动画增强：** 合成层（transforms、PostFX、masks）在动画模式下自动产生帧间变化。Transforms 支持动画 kwargs（旋转、缩放随时间变化），PostFX 支持滚动/脉动/漂移参数，masks 支持 `mask_anim_speed` 控制边界动画。Grammar 根据 energy 自动注入动画参数；Director Mode 也可手动指定。
+合成相关的几个字段会互相配合：
 
-`params` 字段可用于微调效果的**变形参数**（deformation params），这些参数直接传递给效果：
+- 只给 `mask`：自动用遮罩合成。只给 `composition`：自动配上对应类型的遮罩（`masked_split` 配 `horizontal_split` / `vertical_split` / `diagonal`，`radial_masked` 配 `radial`，`noise_masked` 配 `noise`，`sdf_masked` 配 `sdf`）。
+- `blend` / `blend_mode` / `mix` 只对颜色混合起作用，给了它们又没给 `mask` / `composition` 时，合成模式就是 `blend`。
+- 同时给出互相矛盾的字段（如 `composition: "blend"` 加 `mask`）时，用不上的那个会写进 `warnings`。`mask` 比 `composition` 优先，`palette` 比 `color_scheme` 优先，`overlay` 里的 `blend` / `mix` 比顶层的 `blend_mode` / `overlay_mix` 优先。
+
+**GIF/视频动画增强：** 合成层（transforms、PostFX、masks）在动画模式下自动产生帧间变化。Transforms 支持动画 kwargs（旋转、缩放随时间变化），PostFX 支持滚动/脉动/漂移参数，masks 支持 `anim_speed` 控制边界动画（如 `"radial:radius=0.4,anim_speed=1.0"`）。Grammar 根据 energy 自动注入动画参数；Director Mode 也可手动指定。
+
+`params` 直接传给效果，优先于变体里的值，视频里也不会漂移。常用的是**变形参数**（deformation params）：
 
 ```json
 {"params": {"surface_noise": 0.5, "twist": 1.2}}
@@ -90,7 +97,7 @@ echo '{"emotion":"panic","video":true}' | python3 viz.py generate --output-dir .
 {"params": {"vertex_noise": 0.4, "morph": 0.7}}
 ```
 
-可用变形参数因效果而异，详见 [composition.md](composition.md#structural-variants)。
+没给 `effect` 时，会选一个认识这些参数的效果。效果不认识的参数名会写进 `warnings`。`speed` 这类控制动画的参数只在 GIF/MP4 里看得出来。每个效果的参数见 [effects.md](effects.md)，变体见 [composition.md](composition.md#4-structural-variants结构变体)。
 
 **Seed 提示：** 不要总是使用 `seed: 42`。每个 seed 会产生完全不同的视觉组合（效果、颜色、布局、梯度全部从 seed 程序化生成）。建议省略 `seed` 让 VIZ 自动随机。只在用户要求复现特定结果时才固定 seed。
 
@@ -117,6 +124,7 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
 | `video` | bool | false | 输出 GIF 动画 |
+| `mp4` | bool | false | 同时输出 MP4（需要 FFmpeg），自动打开 `video` |
 | `duration` | float | 3.0 | GIF 时长（秒） |
 | `fps` | int | 15 | 帧率 |
 | `variants` | int | 1 | 生成多个变体 |
@@ -183,10 +191,12 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 
 ### 情绪推断优先级
 
-1. `emotion` 字段指定 → 直接使用
-2. `vad` 字段指定 → 直接使用 VAD 向量
-3. `headline` + `body` 文本 → 关键词匹配推断 VAD
-4. 都没有 → 默认 `neutral`
+1. `vad` → 直接使用 VAD 向量（同时给了 `emotion` 会有警告）
+2. `emotion` → 用这个名称的 VAD；名称不存在则报错
+3. `headline` + `body` 文本 → 按中英文情绪词推断 VAD，识别否定（“不开心”、“no panic”）
+4. 都没有 → `neutral`。有文本但没找到情绪词时会有警告
+
+推断只认固定的情绪词，看不懂语境。AI 调用时最好直接给 `emotion` 或 `vad`。最终用的向量在输出的 `vad` 里。
 
 ---
 
@@ -202,9 +212,9 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 |------|------|------|
 | `particles` | string | 覆盖粒子字符集 |
 | `kaomoji_moods` | list[string] | 覆盖颜文字情绪池（从 `kaomoji_moods` 列表选择） |
-| `decoration_chars` | list[string] | 覆盖装饰字符 |
+| `decoration_chars` | list[string] | 覆盖装饰字符。只有 `corners`、`edges`、`scattered`、`minimal` 会画它们；没指定 `decoration` 时自动从中选一种 |
 
-不传 `vocabulary` 时，文法系统根据 VAD 情感向量自动选择最优视觉词汇。
+`vocabulary` 可以单独使用，不需要 `headline` 等文本。不认识的字段名和情绪名会写进 `warnings`。不传 `vocabulary` 时，文法系统自动选择视觉词汇。
 
 完整可用资产清单可通过 `python3 viz.py capabilities --format json` 查询。
 
@@ -339,18 +349,6 @@ echo '{
 }' | python3 viz.py generate --output-dir ./runs/director
 ```
 
-### 8. 动画合成增强（GIF 模式）
-
-```bash
-echo '{
-  "emotion": "euphoria",
-  "video": true,
-  "transforms": [{"type": "rotate", "angle": {"base": 0.0, "speed": 0.3, "mode": "linear"}}],
-  "postfx": [{"type": "scanlines", "spacing": 4, "darkness": 0.3, "scroll_speed": 2.0}],
-  "params": {"mask_anim_speed": 1.0}
-}' | python3 viz.py generate --output-dir ./runs/animated-composition
-```
-
 ### 6. 强制效果 + 叠加
 
 ```bash
@@ -367,6 +365,18 @@ echo '{
 ```bash
 echo '{"emotion": "joy", "variants": 5}' | python3 viz.py generate --output-dir ./runs/variants
 # → 5 张不同种子的图片，同一情绪不同视觉组合
+```
+
+### 8. 动画合成增强（GIF 模式）
+
+```bash
+echo '{
+  "emotion": "euphoria",
+  "video": true,
+  "transforms": [{"type": "rotate", "angle": {"base": 0.0, "speed": 0.3, "mode": "linear"}}],
+  "postfx": [{"type": "scanlines", "spacing": 4, "darkness": 0.3, "scroll_speed": 2.0}],
+  "mask": {"type": "radial", "radius": 0.4, "anim_speed": 1.0}
+}' | python3 viz.py generate --output-dir ./runs/animated-composition
 ```
 
 ### 9. 自定义调色盘
@@ -398,7 +408,7 @@ echo '{"emotion": "euphoria", "width": 1080, "height": 1920}' | python3 viz.py g
 | 格式 | PNG (quality=95)、GIF 或 MP4 (via FFmpeg) |
 | 尺寸 | 默认 1080 × 1080，可通过 `width`/`height` 调整（120-3840px，支持竖版/横版） |
 | 内部渲染 | 自动缩放（~输出 ÷ 6.75，最近邻上采样），背景通过第二渲染通道生成纹理（~750k 种组合） |
-| 颜色 | 7 种内置方案 + `palette` 自定义任意调色盘 |
+| 颜色 | 默认每个 seed 生成一套调色板；可换成 7 种内置方案或 `palette` 自定义 |
 | 输出目录 | 必须通过 CLI `--output-dir` 显式指定 |
 | 文件命名 | `viz_{timestamp}_s{seed}.{png\|gif}`，同名 `.json` 保存重放这一张图所需的参数；同一秒内重名时加 `-2`、`-3` |
 
@@ -414,18 +424,21 @@ echo '{"emotion": "euphoria", "width": 1080, "height": 1920}' | python3 viz.py g
     {"path": "./runs/market/viz_20260203_120000_s42.png", "seed": 42, "format": "png"}
   ],
   "emotion": "euphoria",
+  "vad": [0.9, 0.85, 0.6],
   "resolution": [1080, 1080]
 }
 ```
 
-当输入值被截断或钳位时（如 `duration` 超出范围、文本超长），输出包含 `warnings` 列表：
+`vad` 是实际使用的情绪向量。情绪来自 `vad` 或文本推断时，`emotion` 是 `null`。
+
+当输入值被截断、钳位或用不上时（如 `duration` 超出范围、文本超长、字段名写错），输出包含 `warnings` 列表：
 ```json
 {
   "status": "ok",
   "results": [...],
   "emotion": "joy",
   "resolution": [1080, 1080],
-  "warnings": ["duration clamped from 100.0 to 30.0 (range 0.1-30.0)", "headline truncated from 200 to 120 chars"]
+  "warnings": ["duration clamped from 100.0 to 30.0 (range 0.1-30.0)", "unknown input fields ignored: ['colour']"]
 }
 ```
 
@@ -459,13 +472,13 @@ AI 可随时查询 VIZ 的完整能力：
 python3 viz.py capabilities --format json
 ```
 
-返回所有可用情绪、效果、颜文字情绪、颜色方案、布局、装饰、梯度、输入输出 schema。
+返回所有可用情绪、效果、每个效果的参数和默认值（`effect_params`）、变体、颜文字情绪、颜色方案、布局、装饰、梯度、输入输出 schema。
 
 ---
 
 ## CLI 参数 (备选)
 
-stdin JSON 是首选，但 CLI 参数也可用（会覆盖 stdin 同名值）：
+stdin JSON 是首选，但 CLI 参数也可用（写了就覆盖 stdin 同名值，和默认值相同也算）：
 
 ```bash
 python3 viz.py generate --emotion panic --headline "CRASH" --video --seed 42 --output-dir ./runs/panic
@@ -504,10 +517,12 @@ cp -r skills/viz-ascii-art ~/.openclaw/skills/
 ```
 skills/viz-ascii-art/
 ├── SKILL.md              # 主指令（AI 激活时加载）
-├── README.md             # 安装说明
 └── references/           # 详细参考（按需加载）
     ├── EMOTIONS.md       # 34 种情绪的 VAD 值
     ├── EFFECTS.md        # 17 种效果及参数
+    ├── COMPOSITION.md    # 导演模式：变换、后处理、遮罩、变体
+    ├── STYLES.md         # 8 种风格预设
+    ├── VISUAL_OPTIONS.md # 布局、装饰、梯度、配色、词汇
     └── EXAMPLES.md       # 完整使用示例
 ```
 

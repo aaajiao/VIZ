@@ -108,11 +108,25 @@ The composition system provides four composable layers of structural transformat
 | `noise` | 噪声有机斑块 | `mask_noise_scale`, `mask_noise_octaves`, `mask_threshold`, `mask_seed_offset` |
 | `sdf` | SDF 几何形状 | `mask_sdf_shape`, `mask_sdf_size`, `mask_sdf_thickness`, `mask_invert` |
 
-**通用参数：** `mask_split` (0.5), `mask_softness` (0.05-0.15), `mask_anim_speed` (0.0 = static).
+**参数默认值：**
+
+| 参数 | 默认值 |
+|------|--------|
+| `mask_split`（三种分割遮罩） | 0.5 |
+| `mask_softness` | 分割 0.1，`diagonal` / `radial` / `noise` 0.15，`sdf` 0.05 |
+| `mask_anim_speed` | 0.0（静止） |
+| `mask_angle` | 0.0 |
+| `mask_center_x` / `mask_center_y` | 0.5 |
+| `mask_radius` | 0.5 |
+| `mask_invert` | false |
+| `mask_noise_scale` / `mask_noise_octaves` / `mask_threshold` / `mask_seed_offset` | 0.05 / 3 / 0.5 / 777 |
+| `mask_sdf_shape` / `mask_sdf_size` / `mask_sdf_thickness` | circle（可选 box、ring）/ 0.3 / 0.05 |
+
+在 `mask` 字段和 `--mask` 里可以省掉 `mask_` 前缀：`radial:center_x=0.5,radius=0.3`。明确指定 `mask` 时，没写的参数用上面的默认值。只指定 `composition` 时，遮罩参数由文法按 seed 生成。
 
 ### Mask Animation
 
-当 `mask_anim_speed > 0` 且 `ctx.time > 0` 时：
+当 `mask_anim_speed > 0` 且 `ctx.time > 0` 时（写法：`"mask": "radial:radius=0.4,anim_speed=1.0"`）：
 
 | 遮罩 | 动画效果 |
 |------|---------|
@@ -144,9 +158,9 @@ The composition system provides four composable layers of structural transformat
 
 共 7 种后处理效果，其中 4 种支持时间动画。链内顺序有意义。每种效果独立概率启用（2^7 = 128 种开关组合）。
 
-### v0.8.0 Filter Modes
+### 输出滤镜
 
-Engine now supports output-level filter modes applied after upscale: `sharpen` (default), `blur`, `detail`, `none`. Configured via `--filter-mode` CLI flag or `filter_mode` JSON field.
+放大到输出尺寸后，还会加一次 `sharpen` / `blur` / `detail` / `none` 滤镜和对比度调整。滤镜由文法按 seed 选择，没有对应的输入字段。
 
 ---
 
@@ -205,10 +219,12 @@ Run `viz capabilities --format json` for the complete variant listing with all p
 | 模式 | 实现 | 说明 |
 |------|------|------|
 | `blend` | `CompositeEffect` | 标准颜色混合（ADD/SCREEN/OVERLAY/MULTIPLY） |
-| `masked_split` | `MaskedCompositeEffect` | 空间分割遮罩 |
-| `radial_masked` | `MaskedCompositeEffect` | 径向遮罩 |
-| `noise_masked` | `MaskedCompositeEffect` | 噪声遮罩 |
-| `sdf_masked` | `MaskedCompositeEffect` | SDF 几何遮罩 |
+| `masked_split` | `MaskedCompositeEffect` | 空间分割遮罩（`horizontal_split` / `vertical_split` / `diagonal`） |
+| `radial_masked` | `MaskedCompositeEffect` | 径向遮罩（`radial`） |
+| `noise_masked` | `MaskedCompositeEffect` | 噪声遮罩（`noise`） |
+| `sdf_masked` | `MaskedCompositeEffect` | SDF 几何遮罩（`sdf`） |
+
+叠加效果有自己的参数，不会读到主效果的 `params`。`params` 只作用于主效果。
 
 ### BlendMode
 

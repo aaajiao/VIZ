@@ -16,13 +16,33 @@ All notable changes to this project are documented here.
 - Sizes under 160 px no longer crash on some seeds, clips too short for one frame render a single frame, and zero or fractional effect, transform and post-FX parameters no longer raise.
 - The `.json` saved next to an image replays exactly that image: it records the drawn timestamp and the VIZ version, and each variant resolves its style from its own seed.
 - Runs that finish in the same second get `-2`, `-3` suffixes instead of overwriting each other.
+- `color_scheme` works again: a named scheme colors every effect and the background fill. It had no effect since 0.8.0. `default` is accepted and means the per-seed palette, and a custom `palette` now reaches `cppn` too.
+- `mask` alone turns on masked composition, a masked `composition` gets a mask that matches it, and parameters left out of `mask` use the documented defaults. `sdf` masks now read their shape and size.
+- `variant` replaces the variant the grammar picked, `params` win over both, and a forced `effect` no longer inherits the parameters of the effect it replaced. Without `effect`, `variant` and `params` pick an effect that has them. `cppn` variants and parameters work.
+- The overlay effect uses its own parameters instead of those of the main effect.
+- `cppn` can be picked automatically by the CLI again. An import cycle had dropped it from the effect list.
+- `sdf_shapes` draws shapes. A NaN had turned the whole effect into one flat value. Its `ring` and `cross` shapes work too.
+- `amplitude` changes the `wave` effect.
+- An unknown `emotion` or `style` is an error instead of being replaced or skipped, and `vad` wins over `emotion`, also when one is on the command line and the other in the JSON.
+- Emotion is inferred from `headline` and `body` together. The word list covers every emotion name except `neutral`, more English and Chinese words, word endings, and negation ("no panic", "不开心", "不是很开心").
+- Command-line values win over the JSON even when they equal the default. `blend_mode`, `overlay_mix` and an overlay given as a plain name work in JSON.
+- `vocabulary` and an explicit `timestamp` work without any other text. `vocabulary.decoration_chars` picks a decoration style that draws them.
+- An empty `transforms` or `postfx` list means none.
+- The first GIF frame equals the PNG of the same seed. Switches, counts, and explicit `params` and `mask` values no longer drift during a clip.
+- `convert` gives brighter characters for brighter input on dark backgrounds. The ramp was reversed. The `bull`, `bear` and `money` sets no longer contain emoji that the font cannot draw, and overlay text shows Chinese and currency signs.
+- The docs and the skill list the real effect parameters, defaults, mask names and emotion values. The options they described but that never existed (`filter`, `--filter-mode`) are gone.
 
 ### Added
 
 - `--input FILE` reads the input JSON from a file, and `--input -` waits for stdin without a time limit.
+- `warnings` names every input that was ignored: unknown fields, parameters the effect does not read, options that contradict each other, metrics after the fourth, and text without any emotion word.
+- The `generate` output has `vad`, the emotion vector that was used.
+- `capabilities` lists the parameters of every effect with their defaults (`effect_params`) and allowed values (`effect_param_choices`). Wrong values, unknown post-FX and mask parameters, and `name:value` parts without a `=` are errors.
+- `mp4` as an input field. It implies `video`.
 
 ### Changed
 
+- Old seeds render differently: effects can now be `cppn`, emotion text gives other vectors, and overlays, masks and `sdf_shapes` draw what they were meant to.
 - License metadata now covers the bundled font and ported code: `MIT AND OFL-1.1 AND Apache-2.0`, with `THIRD_PARTY_NOTICES.md` and the licence texts in the package. VIZ's own code stays MIT.
 - The version is stored only in `viz_version.py`. The `VERSION` file is gone.
 - Releases check the tag against the version, run the full test suite, build once, and publish the same files to PyPI and GitHub with the changelog entry as release notes.

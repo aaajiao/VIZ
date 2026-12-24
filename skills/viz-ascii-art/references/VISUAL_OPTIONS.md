@@ -27,9 +27,9 @@ Run `viz capabilities --format json` for the authoritative, version-accurate lis
 | `plasma` | Multi-color with brightness pulse | Mixed |
 | `ocean` | Deep Blue -> Cyan -> Sea White | Calm/oceanic |
 | `fire` | Black -> Dark Red -> Orange -> Bright Yellow | Intense/fiery |
-| `default` | Warm neutral | Fallback |
+| `default` | Per-seed palette | Same as leaving the field out |
 
-Set via `color_scheme` field in JSON or `--color-scheme` CLI arg. Custom palettes (`palette` field: 2+ RGB triplets) override named schemes.
+Set via `color_scheme` field in JSON or `--color-scheme` CLI arg. A named scheme colors every effect and the background fill. Custom palettes (`palette` field: 2+ RGB triplets) override named schemes.
 
 ### Procedural Palette Generation
 
@@ -73,6 +73,8 @@ Emotion drives all visual choices by default. Override via `vocabulary` field:
 |-------|------|--------|
 | `particles` | string | Override particle charset |
 | `kaomoji_moods` | list[str] | Override kaomoji mood pool |
-| `decoration_chars` | list[str] | Override decoration characters |
+| `decoration_chars` | list[str] | Override decoration characters. Drawn by `corners`, `edges`, `scattered` and `minimal`; without a `decoration` one of these is picked |
+
+`vocabulary` works without any text fields. Unknown keys and moods are listed in `warnings`.
 
 Run `viz capabilities --format json` to discover all available `kaomoji_moods`.

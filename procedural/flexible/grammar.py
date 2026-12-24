@@ -129,6 +129,21 @@ class SceneSpec:
     color_scheme: str = "heat"
     # 自定义调色盘 (覆盖 color_scheme)
     palette: list[tuple[int, int, int]] | None = None
+    # 调色盘是用户指定的，自带配色的效果也要服从 - The user chose the palette, so
+    # effects that bring their own colors must follow it too
+    palette_forced: bool = False
+
+
+# 每种遮罩合成模式能用的遮罩 - Masks that belong to each masked composition mode
+COMPOSITION_MASKS = {
+    "masked_split": ("horizontal_split", "vertical_split", "diagonal"),
+    "radial_masked": ("radial",),
+    "noise_masked": ("noise",),
+    "sdf_masked": ("sdf",),
+}
+
+# 最多画几条指标 - How many metrics are drawn
+MAX_DRAWN_METRICS = 4
 
 
 class VisualGrammar:
@@ -139,7 +154,7 @@ class VisualGrammar:
     情感参数影响各规则的选择概率。
     """
 
-    def __init__(self, seed: int = 42):
+    def __init__(self, seed: int | str = 42):
         self.rng = random.Random(seed)
 
     def generate(
@@ -617,13 +632,18 @@ class VisualGrammar:
         return self.rng.choice(selected_pool)
 
     def _generate_effect_params(
-        self, effect_name: str, energy: float, structure: float
+        self,
+        effect_name: str,
+        energy: float,
+        structure: float,
+        variant: str | None = None,
     ) -> dict[str, Any]:
         """
         为效果生成连续参数
 
         不同于旧系统的固定范围随机，这里参数受 energy/structure 影响。
-        变体注册表提供结构变化，抖动提供微观变化。
+        变体注册表提供结构变化，抖动提供微观变化。variant 指定变体名，
+        不指定时按权重随机选。
         """
         rng = self.rng
 
@@ -760,7 +780,7 @@ class VisualGrammar:
             params = {}
 
         # Merge variant params (overrides base where specified)
-        variant_params = self._sample_variant_params(effect_name)
+        variant_params = self._sample_variant_params(effect_name, variant)
         params.update(variant_params)
 
         return params
@@ -1024,7 +1044,7 @@ class VisualGrammar:
                 # Stack metrics vertically
                 base_y = self.rng.uniform(0.3, 0.7)
                 base_x = self.rng.uniform(0.15, 0.85)
-                for i, metric in enumerate(spec.content_metrics[:4]):
+                for i, metric in enumerate(spec.content_metrics[:MAX_DRAWN_METRICS]):
                     spec.text_elements.append(
                         {
                             "text": metric,
@@ -1036,7 +1056,7 @@ class VisualGrammar:
                     )
             else:
                 # Scatter metrics around canvas
-                for metric in spec.content_metrics[:4]:
+                for metric in spec.content_metrics[:MAX_DRAWN_METRICS]:
                     pos = (self.rng.uniform(0.1, 0.9), self.rng.uniform(0.1, 0.9))
                     spec.text_elements.append(
                         {
@@ -1229,7 +1249,10 @@ class VisualGrammar:
         """选择合成模式 — 均匀随机"""
         mode = self.rng.choice(["blend", "masked_split", "radial_masked",
                                 "noise_masked", "sdf_masked"])
+        return self._generate_composition(mode, energy)
 
+    def _generate_composition(self, mode: str, energy: float) -> dict[str, Any]:
+        """为合成模式生成匹配的遮罩 - Generate the mask that a composition mode uses"""
         result: dict[str, Any] = {"mode": mode}
 
         # Mask animation speed: driven by energy
@@ -1238,7 +1261,7 @@ class VisualGrammar:
             anim_speed = self.rng.uniform(0.3, 0.8 + energy * 1.2)
 
         if mode == "masked_split":
-            mask_type = self.rng.choice(["horizontal_split", "vertical_split", "diagonal"])
+            mask_type = self.rng.choice(COMPOSITION_MASKS[mode])
             result["mask_type"] = mask_type
             result["mask_params"] = {
                 "mask_split": self.rng.uniform(0.3, 0.7),
@@ -1273,13 +1296,13 @@ class VisualGrammar:
             sdf_shape = self.rng.choice(["circle", "box", "ring"])
             result["mask_type"] = "sdf"
             sdf_params: dict[str, Any] = {
-                "sdf_shape": sdf_shape,
-                "sdf_size": self.rng.uniform(0.2, 0.5),
+                "mask_sdf_shape": sdf_shape,
+                "mask_sdf_size": self.rng.uniform(0.2, 0.5),
                 "mask_softness": self.rng.uniform(0.05, 0.2),
                 "mask_anim_speed": anim_speed,
             }
             if sdf_shape == "ring":
-                sdf_params["sdf_thickness"] = self.rng.uniform(0.05, 0.15)
+                sdf_params["mask_sdf_thickness"] = self.rng.uniform(0.05, 0.15)
             result["mask_params"] = sdf_params
 
         return result
@@ -1400,7 +1423,9 @@ class VisualGrammar:
             result = min(hi, result)
         return result
 
-    def _sample_variant_params(self, effect_name: str) -> dict[str, Any]:
+    def _sample_variant_params(
+        self, effect_name: str, variant: str | None = None
+    ) -> dict[str, Any]:
         """从变体注册表采样参数 - Sample parameters from variant registry"""
         try:
             from procedural.effects.variants import VARIANT_REGISTRY
@@ -1408,6 +1433,8 @@ class VisualGrammar:
             return {}
 
         variants = VARIANT_REGISTRY.get(effect_name)
+        if variant is not None:
+            variants = [v for v in variants or [] if v["name"] == variant]
         if not variants:
             return {}
 

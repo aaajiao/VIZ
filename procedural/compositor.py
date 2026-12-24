@@ -20,6 +20,7 @@
     triple = CompositeEffect(composite, effect_c, BlendMode.SCREEN, mix=0.3)
 """
 
+from dataclasses import replace
 from enum import Enum, auto
 from typing import Tuple, Dict, Any
 import math
@@ -33,6 +34,19 @@ class BlendMode(Enum):
     MULTIPLY = auto()
     SCREEN = auto()
     OVERLAY = auto()
+
+
+def _overlay_context(ctx: Context) -> Context:
+    """
+    叠加层的上下文 - Context for the overlay effect
+
+    两个效果的参数常常同名 (speed、frequency、scale) 而范围不同，所以叠加层
+    只读 `_overlay_params`。没有这个键时两个效果共用 ctx.params。
+    Effects share parameter names whose ranges differ, so the overlay reads only
+    `_overlay_params`. Without that key both effects share ctx.params.
+    """
+    params = ctx.params.get("_overlay_params")
+    return ctx if params is None else replace(ctx, params=params)
 
 
 def _clamp(v: int) -> int:
@@ -117,16 +131,17 @@ class CompositeEffect:
         """
         预处理阶段：分别调用两个效果的 pre 方法。
         """
+        ctx_b = _overlay_context(ctx)
         state_a = self.effect_a.pre(ctx, buffer)
-        state_b = self.effect_b.pre(ctx, buffer)
-        return {"a": state_a, "b": state_b}
+        state_b = self.effect_b.pre(ctx_b, buffer)
+        return {"a": state_a, "b": state_b, "ctx_b": ctx_b}
 
     def main(self, x: int, y: int, ctx: Context, state: Dict[str, Any]) -> Cell:
         """
         主渲染阶段：获取两个效果的 Cell 并混合。
         """
         cell_a = self.effect_a.main(x, y, ctx, state["a"])
-        cell_b = self.effect_b.main(x, y, ctx, state["b"])
+        cell_b = self.effect_b.main(x, y, state["ctx_b"], state["b"])
 
         # 混合颜色
         c1 = cell_a.fg
@@ -177,7 +192,7 @@ class CompositeEffect:
         后处理阶段：按顺序调用两个效果的 post 方法。
         """
         self.effect_a.post(ctx, buffer, state["a"])
-        self.effect_b.post(ctx, buffer, state["b"])
+        self.effect_b.post(state["ctx_b"], buffer, state["b"])
 
 
 class MaskedCompositeEffect:
@@ -212,17 +227,18 @@ class MaskedCompositeEffect:
         """
         预处理阶段：分别调用三个子效果的 pre 方法。
         """
+        ctx_b = _overlay_context(ctx)
         state_a = self.effect_a.pre(ctx, buffer)
-        state_b = self.effect_b.pre(ctx, buffer)
+        state_b = self.effect_b.pre(ctx_b, buffer)
         state_mask = self.mask.pre(ctx, buffer)
-        return {"a": state_a, "b": state_b, "mask": state_mask}
+        return {"a": state_a, "b": state_b, "mask": state_mask, "ctx_b": ctx_b}
 
     def main(self, x: int, y: int, ctx: Context, state: Dict[str, Any]) -> Cell:
         """
         主渲染阶段：根据遮罩值在两个效果之间插值。
         """
         cell_a = self.effect_a.main(x, y, ctx, state["a"])
-        cell_b = self.effect_b.main(x, y, ctx, state["b"])
+        cell_b = self.effect_b.main(x, y, state["ctx_b"], state["b"])
         mask_cell = self.mask.main(x, y, ctx, state["mask"])
 
         # Mask value 0-9 normalized to 0-1
@@ -267,5 +283,5 @@ class MaskedCompositeEffect:
         后处理阶段：按顺序调用三个子效果的 post 方法。
         """
         self.effect_a.post(ctx, buffer, state["a"])
-        self.effect_b.post(ctx, buffer, state["b"])
+        self.effect_b.post(state["ctx_b"], buffer, state["b"])
         self.mask.post(ctx, buffer, state["mask"])

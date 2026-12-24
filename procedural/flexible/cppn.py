@@ -45,6 +45,7 @@ from typing import Any
 from procedural.types import Context, Cell, Buffer
 from procedural.effects.base import BaseEffect
 from procedural.core.mathx import clamp
+from procedural.palette import value_to_color_from_palette
 
 
 # === 激活函数库 ===
@@ -118,6 +119,15 @@ class CPPNEffect(BaseEffect):
 
         self._build_network(seed)
 
+    @classmethod
+    def from_params(cls, params: dict[str, Any], default_seed: int) -> CPPNEffect:
+        """用效果参数字典构造 - Build from an effect parameter dict"""
+        names = ("num_hidden", "layer_size", "use_radial", "use_time", "color_mode")
+        return cls(
+            seed=params.get("seed", default_seed),
+            **{name: params[name] for name in names if name in params},
+        )
+
     def _build_network(self, seed: int):
         """构建随机权重网络"""
         rng = random.Random(seed)
@@ -167,6 +177,11 @@ class CPPNEffect(BaseEffect):
         return {
             "warmth": ctx.params.get("warmth", 0.5),
             "saturation": ctx.params.get("saturation", 1.0),
+            # 默认用网络自己输出的颜色，只有用户指定配色时才改用调色盘
+            # The network paints its own colors unless the user asked for a palette
+            "palette": ctx.params.get("_palette")
+            if ctx.params.get("_palette_forced")
+            else None,
         }
 
     def main(self, x: int, y: int, ctx: Context, state: dict[str, Any]) -> Cell:
@@ -206,7 +221,9 @@ class CPPNEffect(BaseEffect):
         warmth = state.get("warmth", 0.5)
         saturation = state.get("saturation", 1.0)
 
-        if self.color_mode == "hsv":
+        if state["palette"]:
+            color = value_to_color_from_palette((c3_raw + 1.0) * 0.5, state["palette"])
+        elif self.color_mode == "hsv":
             # HSV 模式: c1=hue, c2=sat_mod, c3=value
             hue = (c1_raw + 1.0) * 0.5  # [0, 1]
             # 色温偏移: warmth 高时色相偏红/黄, 低时偏蓝

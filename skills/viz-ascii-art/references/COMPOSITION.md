@@ -14,6 +14,8 @@ All Director Mode fields work via both stdin JSON and CLI args:
 | `color_scheme` | `--color-scheme` | Color scheme override |
 | `params` | *(stdin only)* | Effect-specific tuning |
 
+An empty list for `transforms` or `postfx` means none. Unknown names are errors, and input that cannot take effect is listed in `warnings`.
+
 ## Deformation Params (user-settable via `params`)
 
 | Effect | Param | Range | Description |
@@ -70,33 +72,22 @@ Independent probability per effect. Applied to 160x160 buffer after rendering. 4
 | `color_shift` | hue_shift (0.05-0.25) | `drift_speed` | Hue rotation (drifting) |
 | `pixelate` | block_size (3-6) | `pulse_speed`, `pulse_amp` | Lower resolution blocks (pulsing) |
 
-## Post-Processing Filter Modes
-
-The final image pass supports a `filter` parameter that controls the sharpening/smoothing behavior applied after upscaling. Set via `params.filter` or `--filter` CLI arg.
-
-| Mode | Description |
-|------|-------------|
-| `sharpen` | Default. Enhances edges for crisp ASCII appearance |
-| `blur` | Soft/dreamy look, smooths pixel boundaries |
-| `detail` | Enhanced local contrast, brings out fine structure |
-| `none` | No post-processing filter, raw upscaled output |
-
 ## Spatial Masks (6, auto-selected)
 
-Control how two effects blend across different regions. All masks support `mask_anim_speed` param for GIF/video animation (0 = static, >0 = animated boundaries).
+Control how two effects blend across different regions. `mask` alone is enough: it switches to masked composition. Give it as `"radial:radius=0.3"` or `{"type": "radial", "radius": 0.3}`; parameters left out use the defaults below. All masks also take `softness` and `anim_speed` (0 = static, >0 = moving boundary in GIF/video).
 
-| Mask | Description | Animation |
-|------|-------------|-----------|
-| `horizontal_split` | Top vs bottom | Split oscillates |
-| `vertical_split` | Left vs right | Split oscillates |
-| `diagonal` | Diagonal split with angle | Angle rotates |
-| `radial` | Center vs edges gradient | Radius pulses |
-| `noise` | Organic blobs via fractal noise | Pattern drifts |
-| `sdf` | Circle/box/ring geometric shapes | Size pulses |
+| Mask | Description | Params (default) | Animation |
+|------|-------------|------------------|-----------|
+| `horizontal_split` | Top vs bottom | split (0.5) | Split oscillates |
+| `vertical_split` | Left vs right | split (0.5) | Split oscillates |
+| `diagonal` | Diagonal split with angle | split (0.5), angle (0.0) | Angle rotates |
+| `radial` | Center vs edges gradient | center_x, center_y, radius (0.5), invert (false) | Radius pulses |
+| `noise` | Organic blobs via fractal noise | noise_scale (0.05), noise_octaves (3), threshold (0.5) | Pattern drifts |
+| `sdf` | Circle/box/ring geometric shapes | sdf_shape (circle), sdf_size (0.3), sdf_thickness (0.05), center_x, center_y, invert | Size pulses |
 
 ## Structural Variants (86 named, auto-selected)
 
-Grammar picks a named variant per effect and samples params from its ranges.
+Grammar picks a named variant per effect and samples params from its ranges. With `variant` but no `effect`, VIZ picks an effect that has it.
 
 | Effect | Variants |
 |--------|----------|
@@ -122,11 +113,13 @@ Grammar picks a named variant per effect and samples params from its ranges.
 
 | Mode | Description |
 |------|-------------|
-| `blend` | Standard CompositeEffect (ADD/SCREEN/OVERLAY/MULTIPLY) |
+| `blend` | Standard CompositeEffect (ADD/SCREEN/OVERLAY/MULTIPLY). The only mode that uses blend mode and mix |
 | `masked_split` | Spatial split via horizontal/vertical/diagonal masks |
 | `radial_masked` | Center vs edges with radial mask |
 | `noise_masked` | Organic noise-based region blending |
-| `sdf_masked` | SDF geometric mask (circle/square/ring shapes) |
+| `sdf_masked` | SDF geometric mask (circle/box/ring shapes) |
+
+A masked mode without `mask` gets a matching mask with random parameters.
 
 ## Background Fill (auto-selected, ~750k combinations)
 

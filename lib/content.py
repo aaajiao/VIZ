@@ -7,11 +7,15 @@ Unified content structure passed by AI via stdin JSON for rendering layer.
 
 from datetime import datetime
 
+from lib.kaomoji_data import KAOMOJI_MULTILINE, KAOMOJI_SINGLE, MOOD_CATEGORIES
+
 _MAX_HEADLINE = 120
 _MAX_TITLE = 80
 _MAX_BODY = 500
 _MAX_METRIC_LEN = 60
 _MAX_METRICS = 10
+_VOCABULARY_FIELDS = ("particles", "kaomoji_moods", "decoration_chars", "ambient_words")
+_KNOWN_MOODS = {*KAOMOJI_SINGLE, *KAOMOJI_MULTILINE}.union(*MOOD_CATEGORIES.values())
 
 
 def _clean_text(value, field, warnings, max_len=None):
@@ -76,10 +80,20 @@ def _clean_vocabulary(vocabulary, warnings):
             return []
         return [_clean_text(v, field, warnings) for v in value]
 
-    cleaned = dict(vocabulary)
+    unknown = sorted(set(vocabulary) - set(_VOCABULARY_FIELDS))
+    if unknown:
+        warnings.append(
+            f"vocabulary {unknown} ignored, valid: {sorted(_VOCABULARY_FIELDS)}"
+        )
+    cleaned = {k: v for k, v in vocabulary.items() if k in _VOCABULARY_FIELDS}
     for field in ("particles", "kaomoji_moods", "decoration_chars"):
         if cleaned.get(field) is not None:
             cleaned[field] = strings(cleaned[field], field)
+    unknown = sorted(
+        {m for m in cleaned.get("kaomoji_moods") or () if m.lower() not in _KNOWN_MOODS}
+    )
+    if unknown:
+        warnings.append(f"unknown kaomoji_moods {unknown} are drawn with neutral faces")
     words = cleaned.get("ambient_words")
     if words is not None:
         if isinstance(words, dict):

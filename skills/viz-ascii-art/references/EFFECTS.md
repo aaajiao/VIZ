@@ -4,11 +4,13 @@ Detailed documentation for all 17 procedural background effects.
 
 ## Effect Selection
 
-VIZ auto-selects effects based on emotion, but you can override with `effect` field:
+VIZ picks an effect at random per seed. Override it with the `effect` field:
 
 ```json
 {"emotion": "joy", "effect": "plasma"}
 ```
+
+`params` go to that effect and win over `variant` values. A name the effect does not read is ignored with a warning. Without `effect`, VIZ picks one that reads the given params. `viz capabilities` lists all names and defaults under `effect_params`.
 
 ## Effects
 
@@ -19,13 +21,14 @@ VIZ auto-selects effects based on emotion, but you can override with `effect` fi
 Best for: High-energy emotions (euphoria, excitement, joy)
 
 ```json
-{"effect": "plasma", "params": {"frequency": 2.0, "speed": 1.0}}
+{"effect": "plasma", "params": {"frequency": 0.08, "speed": 1.0}}
 ```
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| frequency | 2.0 | 0.5-5.0 | Wave frequency |
-| speed | 1.0 | 0.1-3.0 | Animation speed |
+| frequency | 0.05 | 0.005-0.35 | Wave density |
+| speed | 1.0 | 0.1-7.0 | Animation speed |
+| color_phase | 0.0 | 0.0-1.0 | Color offset (0 and 1 are the same) |
 | self_warp | 0.0 | 0.0-1.0 | Output-feedback coordinate warp |
 | noise_injection | 0.0 | 0.0-1.0 | Random coordinate offset |
 
@@ -38,13 +41,12 @@ Best for: High-energy emotions (euphoria, excitement, joy)
 Best for: Panic, anger, intense negative emotions
 
 ```json
-{"effect": "flame", "params": {"intensity": 0.8, "cooling": 0.02}}
+{"effect": "flame", "params": {"intensity": 1.5}}
 ```
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| intensity | 0.8 | 0.3-1.0 | Fire intensity |
-| cooling | 0.02 | 0.01-0.05 | Heat decay rate |
+| intensity | 1.0 | 0.5-3.0 | Fire intensity |
 
 ---
 
@@ -55,13 +57,15 @@ Best for: Panic, anger, intense negative emotions
 Best for: Flowing, calm, meditative moods
 
 ```json
-{"effect": "wave", "params": {"layers": 4, "amplitude": 1.0}}
+{"effect": "wave", "params": {"wave_count": 4, "amplitude": 1.5}}
 ```
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| layers | 4 | 2-8 | Number of wave layers |
-| amplitude | 1.0 | 0.5-2.0 | Wave amplitude |
+| wave_count | 5 | 1-10 | Number of stacked waves |
+| frequency | 0.1 | 0.005-0.35 | Base frequency |
+| amplitude | 1.0 | 0.5-3.0 | Wave height; larger means more contrast |
+| speed | 1.0 | 0.1-7.0 | Animation speed |
 | self_warp | 0.0 | 0.0-1.0 | Wave-feedback coordinate warp |
 | noise_injection | 0.0 | 0.0-1.0 | Random coordinate offset |
 
@@ -74,13 +78,17 @@ Best for: Flowing, calm, meditative moods
 Best for: Mysterious, psychedelic, awe-inspiring
 
 ```json
-{"effect": "moire", "params": {"rings": 20, "rotation": 0.5}}
+{"effect": "moire", "params": {"freq_a": 8, "freq_b": 13}}
 ```
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| rings | 20 | 5-50 | Number of radial rings |
-| rotation | 0.5 | 0-2.0 | Rotation speed |
+| freq_a | 8.0 | 1-20 | Rays in field A |
+| freq_b | 13.0 | 1-20 | Rays in field B |
+| speed_a | 0.5 | -5-5 | Rotation speed of field A |
+| speed_b | -0.3 | -5-5 | Rotation speed of field B |
+| offset_a | 0.0 | -0.5-0.5 | Center offset of field A |
+| offset_b | 0.0 | -0.5-0.5 | Center offset of field B |
 | distortion | 0.0 | 0.0-1.0 | Polar noise distortion |
 | multi_center | 1 | 1-4 | Number of interference centers |
 
@@ -88,7 +96,7 @@ Best for: Mysterious, psychedelic, awe-inspiring
 
 ### sdf_shapes
 
-**Smooth distance field geometry (circles, boxes)**
+**Smooth distance field geometry (circles, boxes, rings, crosses)**
 
 Best for: Structural, modern, clean aesthetics
 
@@ -99,7 +107,12 @@ Best for: Structural, modern, clean aesthetics
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
 | shape_count | 5 | 1-20 | Number of shapes |
-| smoothness | 0.1 | 0.01-0.5 | Edge smoothness |
+| shape_type | "circle" | circle/box/ring/cross | Shape |
+| radius_min | 0.05 | 0.02-0.1 | Smallest radius |
+| radius_max | 0.15 | 0.1-0.3 | Largest radius |
+| smoothness | 0.1 | 0.01-0.5 | How softly shapes merge |
+| animate | true | bool | Move the shapes over time |
+| speed | 1.0 | 0.1-7.0 | Animation speed |
 
 ---
 
@@ -110,14 +123,18 @@ Best for: Structural, modern, clean aesthetics
 Best for: Organic, natural, calm moods
 
 ```json
-{"effect": "noise_field", "params": {"octaves": 4, "persistence": 0.5}}
+{"effect": "noise_field", "params": {"octaves": 4, "gain": 0.5}}
 ```
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
 | octaves | 4 | 1-8 | FBM octave layers |
-| persistence | 0.5 | 0.3-0.8 | Amplitude decay |
-| scale | 1.0 | 0.5-3.0 | Noise scale |
+| scale | 0.05 | 0.005-0.35 | Noise frequency |
+| lacunarity | 2.0 | 1.5-3.0 | Frequency step per octave |
+| gain | 0.5 | 0.3-0.8 | Amplitude decay per octave |
+| animate | true | bool | Move over time |
+| speed | 0.5 | 0.1-7.0 | Animation speed |
+| turbulence | false | bool | Sharp, smoke-like ridges |
 
 ---
 
@@ -128,13 +145,17 @@ Best for: Organic, natural, calm moods
 Best for: Unique, seed-dependent artistic patterns. Every seed produces completely different output.
 
 ```json
-{"effect": "cppn", "params": {"complexity": 5, "symmetry": true}}
+{"effect": "cppn", "params": {"num_hidden": 4, "use_radial": true}}
 ```
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| complexity | 5 | 2-10 | Network depth |
-| symmetry | true | bool | Enable radial symmetry |
+| num_hidden | 3 | 2-5 | Hidden layers |
+| layer_size | 8 | 4-16 | Neurons per layer; larger is slower |
+| use_radial | true | bool | Feed the distance from the center |
+| use_time | true | bool | Feed the time, so videos change |
+| color_mode | "hsv" | hsv/rgb | Colors when no scheme or palette is set |
+| seed | image seed | int | Network seed; fix it to keep one pattern |
 
 ---
 
@@ -189,6 +210,9 @@ Best for: Futuristic, technical aesthetics
 | R1 | 1.0 | 0.5-3.0 | Minor radius (cross-section) |
 | R2 | 2.0 | 1.0-5.0 | Major radius (ring distance) |
 | rotation_speed | 1.0 | 0.1-5.0 | Rotation speed |
+| light_x | 0.0 | -1-1 | Light direction X |
+| light_y | 1.0 | -1-1 | Light direction Y |
+| light_z | -1.0 | -1-1 | Light direction Z |
 | surface_noise | 0.0 | 0.0-1.0 | Surface noise deformation |
 | asymmetry_x | 1.0 | 0.3-2.0 | X-axis non-uniform scaling |
 | asymmetry_y | 1.0 | 0.3-2.0 | Y-axis non-uniform scaling |
@@ -353,6 +377,8 @@ Combine two effects using overlay:
 }
 ```
 
+`params` apply to `effect` only; the overlay effect uses its own.
+
 **Blend modes**:
 - `ADD` — Additive blending (brightens)
 - `SCREEN` — Screen blend (soft brightening)
@@ -363,18 +389,6 @@ Combine two effects using overlay:
 
 ## Color Schemes
 
-Effects use these color schemes based on emotion:
+By default every seed gets its own 16-color palette, shifted by the emotion, and a second one for the background fill. `cppn` uses the colors its network computes.
 
-| Scheme | Colors | Used For |
-|--------|--------|----------|
-| `heat` | Black → Red → Orange → Yellow → White | High arousal |
-| `rainbow` | HSV hue cycle | Positive valence |
-| `cool` | Blue → Cyan → White | Low arousal |
-| `matrix` | Dark Green → Bright Green | Neutral/tech |
-| `plasma` | Multi-color with brightness pulse | Mixed |
-| `ocean` | Deep Blue → Cyan → Sea White | Calm/oceanic |
-| `fire` | Black → Dark Red → Orange → Bright Yellow | Intense/fiery |
-
-Color scheme is auto-selected from VAD, but gradient names also influence final palette.
-
-Color schemes also drive the **background fill** second render pass. Grammar selects a color scheme based on warmth/energy; the bg_fill pass maps char_idx intensity through this scheme to generate textured backgrounds (~750k unique combinations from 13 effects × variants × transforms × PostFX × masks × 8 color modes).
+`color_scheme` replaces all of them with a named scheme (`heat` / `rainbow` / `cool` / `matrix` / `plasma` / `ocean` / `fire`), and `palette` with your own colors. `palette` wins when both are given. See [VISUAL_OPTIONS.md](VISUAL_OPTIONS.md) for what each scheme looks like.

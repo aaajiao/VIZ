@@ -253,6 +253,7 @@ MASK_REGISTRY = {
 }
 
 # 每种遮罩读取的参数，省略 `mask_` 前缀 - Params each mask reads, without the `mask_` prefix
+MASK_SHAPES = ("circle", "box", "ring")
 MASK_PARAMS = {
     "horizontal_split": ("split", "softness", "anim_speed"),
     "vertical_split": ("split", "softness", "anim_speed"),

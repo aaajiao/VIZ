@@ -193,7 +193,7 @@ skills/viz-ascii-art/           # AgentSkills integration
 | [flexible.md](https://github.com/aaajiao/VIZ/blob/main/docs/flexible.md) | VAD model, grammar, SceneSpec |
 | [composition.md](https://github.com/aaajiao/VIZ/blob/main/docs/composition.md) | Transforms, masks, PostFX, variants |
 | [effects.md](https://github.com/aaajiao/VIZ/blob/main/docs/effects.md) | 17 effects with params |
-| [kaomoji.md](https://github.com/aaajiao/VIZ/blob/main/docs/kaomoji.md) | 22 moods, 336 faces |
+| [kaomoji.md](https://github.com/aaajiao/VIZ/blob/main/docs/kaomoji.md) | 22 moods, 330 faces |
 | [box_chars.md](https://github.com/aaajiao/VIZ/blob/main/docs/box_chars.md) | 73 gradients, 37 charsets |
 
 ## Development

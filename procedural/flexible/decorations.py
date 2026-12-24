@@ -458,6 +458,11 @@ DECO_BUILDERS: dict[str, Callable[[DecoContext], list[TextSprite]]] = {
 }
 
 
+# 会画 spec.decoration_chars 的样式，其余样式用自己的字符
+# Styles that draw spec.decoration_chars; the others bring their own characters
+CHAR_DECORATIONS = ("corners", "edges", "scattered", "minimal")
+
+
 def build_decoration_sprites(
     style: str,
     spec: SceneSpec,

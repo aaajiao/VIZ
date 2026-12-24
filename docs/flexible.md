@@ -37,26 +37,28 @@
 系统预定义 34 种情绪：
 
 ```
-joy         (+0.8, +0.5, +0.5)    fear        (-0.8, +0.8, -0.7)
-euphoria    (+1.0, +0.9, +0.8)    panic       (-0.9, +1.0, -0.9)
-calm        (+0.3, -0.7, +0.3)    anger       (-0.6, +0.8, +0.5)
-                                   rage        (-0.7, +0.8, +0.4)
-love        (+0.85, +0.35, +0.25)    sadness     (-0.7, -0.3, -0.5)
-bull        (+0.7, +0.6, +0.7)    bear        (-0.6, +0.5, -0.4)
-neutral     ( 0.0,  0.0,  0.0)    ...
+joy         (+0.76, +0.48, +0.35)    fear        (-0.64, +0.72, -0.43)
+euphoria    (+0.90, +0.85, +0.60)    panic       (-0.80, +0.90, -0.60)
+calm        (+0.30, -0.60, +0.20)    anger       (-0.51, +0.42, +0.25)
+love        (+0.85, +0.35, +0.25)    rage        (-0.70, +0.80, +0.40)
+bull        (+0.70, +0.50, +0.40)    sadness     (-0.63, -0.27, -0.33)
+neutral     ( 0.00, -0.10,  0.00)    bear        (-0.60, +0.40, -0.30)
+...
 ```
 
 ### text_to_emotion()
 
-关键词匹配 → VAD 加权平均：
+找出文本里的情绪词，按强度加权平均 VAD：
 
 ```python
 ev = text_to_emotion("市场暴跌 恐慌蔓延")
-# 内部: "暴跌" → (-0.8, +0.7, -0.5), "恐慌" → (-0.9, +0.9, -0.8)
-# 结果: EmotionVector(-0.85, +0.80, -0.65)
+# 内部: "暴跌" → (-0.8, +0.9, -0.5), "恐慌" → (-0.7, +0.9, -0.6)
+# 结果: EmotionVector(-0.79, +0.85, -0.65)
 ```
 
-支持中英文关键词词典（`_WORD_VAD`）。
+- 词典（`_WORD_VAD`）包含除 `neutral` 以外的 33 个情绪名，以及常用的中英文情绪词和行情词。英文按整词匹配，也认 -s / -es / -ed / -ing 变化。
+- 否定词会反转后面的情绪词：“不开心”、“没有恐慌”、“no crash”。只在同一个分句内有效。中文的否定词和情绪词之间可以有程度词（“不是很开心”），“特别开心”里的“别”不算否定。
+- `find_emotion_words(text)` 返回匹配到的 VAD 列表，空列表表示没有找到情绪词，此时结果是全 0 的中性向量。
 
 ### to_visual_params()
 
@@ -233,7 +235,8 @@ class SceneSpec:
 
     # 背景填充 (第二渲染通道)
     bg_fill_spec: dict[str, Any]    # bg_fill 完整规格 (effect/transforms/postfx/mask/color)
-    color_scheme: str               # 颜色方案 (heat/rainbow/cool/matrix/plasma/ocean/fire)
+    palette: list | None            # 16 色调色板，默认按 seed 生成；命名方案和自定义调色板也放在这里
+    color_scheme: str | None        # 颜色方案名 (heat/rainbow/cool/matrix/plasma/ocean/fire)
 ```
 
 ### 产生规则
@@ -255,7 +258,6 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
 | `_choose_kaomoji_count()` | 2-12 | base=4 + energy*4 |
 | `_choose_animations()` | floating, breathing, color_cycle | energy/arousal 概率 |
 | `_choose_text_elements()` | 8 组情绪词池 | valence × arousal |
-| `_choose_kaomoji_mood()` | 20 种情绪质心 | VAD 最近邻 |
 | `_choose_bg_fill_spec()` | 13 effect × 0-2 transform × 0-1 postfx × 0-1 mask | 各层均匀随机，独立程序化调色板 |
 
 详见 [box_chars.md](box_chars.md) 获取完整的字符集和梯度参考。
@@ -266,13 +268,13 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
 
 辅助方法 `_jitter(base, amount, lo, hi)` 在基础值附近添加高斯随机偏移（σ = amount × 0.6），用于所有连续参数的微调。
 
-**导演模式覆盖**：CLI 参数（`--style`、`--transforms`、`--postfx`、`--composition`、`--mask`、`--variant`、`--color-scheme`）可精确覆盖文法的自动选择。Style 预设提供 8 种策划好的 Director Mode 组合（geometric/organic/retro/psychedelic/minimal/brutal/ethereal/glitch）。覆盖在 `_apply_overrides()` 中执行，完全替换文法选择的对应字段。
+**导演模式覆盖**：CLI 参数（`--style`、`--transforms`、`--postfx`、`--composition`、`--mask`、`--variant`、`--color-scheme`）可精确覆盖文法的自动选择。Style 预设提供 8 种策划好的 Director Mode 组合（geometric/organic/retro/psychedelic/minimal/brutal/ethereal/glitch）。覆盖在 `_apply_overrides()` 中执行，完全替换文法选择的对应字段，没有覆盖的部分保持该 seed 原来的选择。换了效果时，参数会按新效果重新生成。补全覆盖所需的随机选择使用各自独立的随机流，不影响其他部分。
 
-详见 [composition.md](composition.md#structural-variants) 获取完整变体目录。
+每个效果可用的参数在 `procedural/effects/params.py`，变体说明见 [composition.md](composition.md#4-structural-variants结构变体)。
 
 ### 组合空间
 
-理论离散组合：17 bg × 86 variants × 7 overlay × 4 blend × 5 composition × 6 mask × 128 postfx × 9 transform × 5 layout × 73 gradient × 8 deco × 70 chars × 13 bg_fill effect × ~5 variant × ~20 transform × 7 postfx × 6 mask × 8 color ≈ **数千亿** 种。加上连续参数（warmth, saturation, deformation, ...）→ 无限变体。详见 [composition.md](composition.md#combinatorial-impact)。
+理论离散组合：17 bg × 86 variants × 7 overlay × 4 blend × 5 composition × 6 mask × 128 postfx × 9 transform × 5 layout × 73 gradient × 8 deco × 70 chars × 13 bg_fill effect × ~5 variant × ~20 transform × 7 postfx × 6 mask × 8 color ≈ **数千亿** 种。加上连续参数（warmth, saturation, deformation, ...）→ 无限变体。详见 [composition.md](composition.md#8-combinatorial-impact)。
 
 ---
 
@@ -296,16 +298,13 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
 输入（文本 / 情绪名 / VAD 向量 + 可选 content）
         │
         ▼
-  text_to_emotion() / emotion_from_name()
+  emotion_vector > emotion_from_name() > text_to_emotion()
         │
         ▼
   EmotionVector (VAD 连续空间)
         │
         ▼
   to_visual_params() → 16 参数字典
-        │
-        ▼
-  NoiseModulator.modulate(t) → 漂移后参数
         │
         ▼
   VisualGrammar.generate() → SceneSpec
@@ -316,6 +315,10 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
         ▼
   grammar.place_content(spec, content, visual_params)
   ← 放置 headline / metrics / timestamp / ambient words
+        │
+        ▼
+  _apply_overrides(spec, overrides)
+  ← 导演模式和风格预设
         │
         ├─────────────────┐
         ▼                 ▼
@@ -376,20 +379,20 @@ imgs = pipe.generate_variants(text="neutral", count=5)
 ### _build_sprites() 精灵构建
 
 1. **位置生成**：根据 `layout_type` 选择布局算法
-2. **颜文字精灵**：遍历位置，按 `_mood_from_valence_arousal()` 分配情绪，添加动画
+2. **颜文字精灵**：遍历位置，从 `_mood_from_valence_arousal()` 给出的几种情绪里随机选，添加动画
 3. **中心颜文字**：可选大尺寸中心角色
 4. **装饰精灵**：按 `decoration_style` 分布（corners/edges/scattered/minimal/**frame/grid_lines/circuit**），新增 box-drawing 边框、网格和电路板风格，详见 [box_chars.md](box_chars.md)
 5. **粒子精灵**：随机散布字符，浮动动画
 6. **氛围文字**：grammar 生成的 `text_elements` 渲染
 7. **标题**：居中大字 + 光晕
 
-### _choose_kaomoji_mood() — 3D VAD 最近质心
+### 视频
 
-使用 3D 最近质心算法（Valence × Arousal × Dominance），计算到 20 个情绪质心的欧几里得距离，选择最近的情绪。Dominance 轴使高支配情绪（angry, proud）和低支配情绪（fear, embarrassed）可被区分。
+视频和单帧用同一个 `SceneSpec`，所以 GIF 第一帧和同一 seed 的 PNG 相同。之后每一帧里，效果的浮点参数由 `modulate_visual_params()` 缓慢漂移；整数、开关和用户明确给的 `params`、`mask` 参数保持不变。
 
-20 个情绪质心：euphoria, happy, excitement, love, proud, relaxed, angry, anxiety, fear, panic, sad, lonely, disappointed, confused, surprised, thinking, embarrassed, bored, sleepy, neutral。
+### 颜文字情绪
 
-详见 [kaomoji.md](kaomoji.md) 获取完整质心坐标表。
+`_mood_from_valence_arousal()` 按 valence 分段、再按 arousal 高低，给出 3-4 种候选情绪，每张脸从中随机选一种。`vocabulary.kaomoji_moods` 会替换候选列表。对照表见 [kaomoji.md](kaomoji.md)。
 
 ### 关键常量
 

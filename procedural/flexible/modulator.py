@@ -221,18 +221,24 @@ def modulate_visual_params(
     t: float,
     drift_amount: float = 0.3,
     seed: int = 42,
+    origin: float | None = None,
+    fixed: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """
     对视觉参数字典进行噪声调制
 
-    对 EmotionVector.to_visual_params() 的输出进行时间调制，
-    使参数随时间缓慢漂移。
+    只有浮点数会漂移。布尔和整数是开关、数量或枚举，中途变化会让画面跳变，
+    所以原样返回。
+    Only floats drift. Booleans and integers are switches, counts or enums, and
+    changing one mid-clip makes the picture jump.
 
     参数:
         params: 原始参数字典
         t: 时间
         drift_amount: 漂移强度 (0=无漂移, 1=最大漂移)
         seed: 种子
+        origin: 漂移的起点。给定时，t == origin 的结果等于原参数
+        fixed: 不漂移的参数名 (用户明确给的值)
 
     返回:
         调制后的参数字典
@@ -242,28 +248,24 @@ def modulate_visual_params(
     offset = 0
 
     for key, value in params.items():
-        if isinstance(value, bool) or key.startswith("mask_"):
-            # 开关和遮罩参数按给定的值使用 - Switches and mask params stay as given
-            result[key] = value
-        elif isinstance(value, (int, float)):
-            offset += 1
-            n = noise.fbm(t * 0.1 + offset * 7.3, offset * 13.7, octaves=2)
-            deviation = (n * 2.0 - 1.0) * drift_amount
+        result[key] = value
+        if not isinstance(value, (int, float)):
+            continue
+        offset += 1
+        if isinstance(value, int) or key in fixed:
+            continue
 
-            if isinstance(value, int):
-                # 整数参数: 小幅波动后取整
-                modulated = value + deviation * max(1, abs(value) * 0.3)
-                result[key] = max(1, int(round(modulated)))
-            else:
-                # 浮点参数: 按比例调制
-                modulated = value + deviation * abs(value) * 0.5
-                # 保持合理范围
-                if 0.0 <= value <= 1.0:
-                    modulated = clamp(modulated, 0.0, 1.0)
-                elif value >= 0:
-                    modulated = max(0.0, modulated)
-                result[key] = modulated
-        else:
-            result[key] = value
+        def drift_at(time: float) -> float:
+            n = noise.fbm(time * 0.1 + offset * 7.3, offset * 13.7, octaves=2)
+            return (n * 2.0 - 1.0) * drift_amount
+
+        # 按比例调制，保持合理范围 - Scale the drift by the value and keep it in range
+        deviation = drift_at(t) - (0.0 if origin is None else drift_at(origin))
+        modulated = value + deviation * abs(value) * 0.5
+        if 0.0 <= value <= 1.0:
+            modulated = clamp(modulated, 0.0, 1.0)
+        elif value >= 0:
+            modulated = max(0.0, modulated)
+        result[key] = modulated
 
     return result

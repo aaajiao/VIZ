@@ -21,12 +21,12 @@ echo '<JSON>' | viz generate --output-dir <dir>
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `emotion` | string | One of 34 emotions (run `viz capabilities` to list) |
+| `emotion` | string | One of 34 emotions (run `viz capabilities` to list). Unknown names are errors |
 | `headline` | string | Main text overlay |
-| `metrics` | list[str] | Data lines |
-| `body` | string | Body text (fallback for emotion inference) |
+| `metrics` | list[str] | Data lines, the first 4 are drawn |
+| `body` | string | Not drawn. Read together with `headline` to infer the emotion when `emotion` and `vad` are absent |
 | `title` | string | Title overlay |
-| `vad` | str/list | Direct VAD vector `[V,A,D]` each -1 to +1, bypasses emotion name |
+| `vad` | str/list | Direct VAD vector `[V,A,D]` each -1 to +1, wins over `emotion` |
 | `effect` | string | Background effect name |
 | `style` | string | Visual style preset (`geometric`/`organic`/`retro`/`psychedelic`/`minimal`/`brutal`/`ethereal`/`glitch`) |
 | `seed` | int | Reproducibility seed -- **vary it**, don't always use 42 |
@@ -41,12 +41,12 @@ More fields (overlay, color_scheme, palette, transforms, postfx, composition, ma
 
 **Success** (exit code 0):
 ```json
-{"status":"ok","results":[{"path":"./runs/out/viz_20260203_s42.png","seed":42,"format":"png"}],"emotion":"euphoria","resolution":[1080,1080]}
+{"status":"ok","results":[{"path":"./runs/out/viz_20260203_s42.png","seed":42,"format":"png"}],"emotion":"euphoria","vad":[0.9,0.85,0.6],"resolution":[1080,1080]}
 ```
 
-**Success with sanitization warnings** (exit code 0):
+**Success with warnings** (exit code 0). Read them: they name every input that was changed or ignored. Not listed: animation params such as `speed`, which only show in a GIF or MP4:
 ```json
-{"status":"ok","results":[...],"warnings":["duration clamped from 100.0 to 30.0 (range 0.1-30.0)"]}
+{"status":"ok","results":[...],"warnings":["duration clamped from 100.0 to 30.0 (range 0.1-30.0)","unknown input fields ignored: ['colour']"]}
 ```
 
 **Error** (exit code 1):
@@ -64,7 +64,7 @@ If the command feeding the pipe is slow (over 3 seconds before its first byte), 
 viz capabilities --format json
 ```
 
-Returns all available emotions, effects, gradients, color schemes, layouts, decorations, transforms, postfx, masks, composition modes, variants, and input/output schemas. **Prefer this over hardcoded lists** -- it reflects the installed version.
+Returns all available emotions, effects, effect parameters with defaults (`effect_params`), gradients, color schemes, layouts, decorations, transforms, postfx, masks, composition modes, variants, and input/output schemas. **Prefer this over hardcoded lists** -- it reflects the installed version.
 
 ## Quick Examples
 
