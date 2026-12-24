@@ -39,7 +39,7 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 **Rendering pipeline** (the critical path):
 1. `viz.py generate` parses CLI args + stdin JSON -> calls `FlexiblePipeline`
 2. `FlexiblePipeline` (`procedural/flexible/pipeline.py`) orchestrates: emotion -> VAD vector -> visual grammar -> effect selection -> sprite layout -> decoration. Grammar uses near-uniform random selection for effects, gradients, layouts, decorations, postfx, transforms, composition modes. Emotion parameters provide <=20% bias, not deterministic selection.
-3. `Engine` (`procedural/engine.py`) renders: creates Buffer of Cells (default 160x160, auto-scaled from output resolution) -> effect fills buffer -> PostFX chain -> **bg_fill second render pass** -> brightness scaling (floor parameterized 0.08-0.40, emotion-driven) -> `buffer_to_image()` -> sprites overlay -> upscale to output resolution (default 1080x1080) via NEAREST -> filter + contrast -> save. Filter modes: sharpen/blur/detail/none (grammar selects randomly). Contrast range: 0.7-1.8.
+3. `Engine` (`procedural/engine.py`) renders: creates Buffer of Cells (default 160x160, auto-scaled from output resolution) -> effect fills buffer -> PostFX chain -> **bg_fill second render pass** -> brightness scaling (floor parameterized 0.08-0.40, emotion-driven) -> `buffer_to_image()` -> `lift_levels()` for pictures that are almost flat -> upscale to output resolution (default 1080x1080) via NEAREST -> faces, decorations and ambient words -> filter + contrast -> title and content text (`on_top` sprites) -> save. Filter modes: sharpen/blur/detail/none (grammar selects randomly). Contrast range: 0.7-1.8.
 
 **Composition layer**: `procedural/transforms.py` (9 domain transforms + `TransformedEffect`), `procedural/postfx.py` (7 buffer-level post-FX), `procedural/masks.py` (6 spatial masks + `MaskedCompositeEffect`), `procedural/effects/variants.py` (86 structural variants across 17 effects). Grammar auto-selects all composition features; CLI also exposes them via `--transforms`, `--postfx`, `--composition`, `--mask`, `--variant` for precise control ("Director Mode"). All three composition layers support **time-aware animation** for GIF/video output: transforms use animated kwargs (`_resolve_animated_kwargs`), PostFX receive `_time` from Engine, masks read `mask_anim_speed` from params. Static PNG (time=0) is unaffected. See `docs/composition.md`.
 
@@ -73,6 +73,8 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 - **Docstrings**: Bilingual Chinese/English format: `"""生成可视化 - Generate visualization"""`
 - **Font loading**: Always provide fallback with `try: truetype() except: load_default()`
 - **Canvas**: Default 1080x1080 (configurable via `--width`/`--height`, 120-3840px), post-process with filter (sharpen/blur/detail/none) + contrast (0.7-1.8)
+- **Scaling**: sprite sizes, offsets and margins are designed for 1080 px and scale with `min(width, height) / 1080`. New effects should measure in shares of the short side, not in cells
+- **Time**: an effect that simulates steps advances by elapsed time (`StepClock` in `effects/base.py`), never once per frame, and has something to show at time 0. `ctx.rng` restarts every frame, so keep a seeded RNG of its own
 - **Output paths**: `viz_{timestamp}_s{seed}.{png|gif}` in `--output-dir` (required), with companion `.json` that replays that one image via `--input`. Same version + same input + same seed must give the same bytes: draw every random choice from an RNG derived from the seed, never from the global `random` module
 
 ## Where to Make Changes
@@ -93,6 +95,7 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 | Content integration | `procedural/flexible/pipeline.py` -> `FlexiblePipeline` |
 | Layout algorithms | `procedural/layouts.py` -> scatter, grid, spiral, force |
 | Sprite animation | `procedural/layers.py` -> breathing, floating, color_cycle |
+| Text, face and decoration drawing | `lib/text.py` -> `draw_text()`, `fit_text()`; positions are centres, sizes are pixels |
 | New domain transform | `procedural/transforms.py` -> add function + TRANSFORM_REGISTRY |
 | New post-FX | `procedural/postfx.py` -> add function + POSTFX_REGISTRY |
 | New spatial mask | `procedural/masks.py` -> add class + MASK_REGISTRY |

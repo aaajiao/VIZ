@@ -97,7 +97,7 @@ def value_to_color(value, color_scheme="heat"):
     示例::
 
         value_to_color(0.0, 'heat')     # (0, 0, 0) 黑色
-        value_to_color(0.5, 'heat')     # (255, 128, 0) 橙色
+        value_to_color(0.5, 'heat')     # (255, 0, 0) 红色
         value_to_color(1.0, 'heat')     # (255, 255, 255) 白色
     """
     value = clamp(value, 0.0, 1.0)
@@ -155,6 +155,43 @@ def value_to_color_from_palette(value, palette):
         int(g0 + (g1 - g0) * t),
         int(b0 + (b1 - b0) * t),
     )
+
+
+def _relative_luminance(color):
+    """WCAG 相对亮度 - WCAG relative luminance of an RGB color, 0 to 1"""
+    linear = []
+    for c in color:
+        c = c / 255
+        linear.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def contrast_ratio(a, b):
+    """
+    两种颜色的对比度 - WCAG contrast ratio of two colors
+
+    Returns:
+        1.0 (相同) 到 21.0 (黑与白)；正文至少 4.5，大图形至少 3
+    """
+    la, lb = _relative_luminance(a), _relative_luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def ensure_contrast(color, against, ratio):
+    """
+    把颜色向白色提亮到够清楚为止 - Lighten a color until it stands out from a dark one
+
+    Args:
+        color: 要提亮的 RGB 颜色
+        against: 它旁边的深色 RGB 颜色
+        ratio: 最低对比度
+    """
+    for step in range(21):
+        t = step / 20
+        lighter = tuple(int(c + (255 - c) * t) for c in color)
+        if contrast_ratio(lighter, against) >= ratio:
+            return lighter
+    return (255, 255, 255)
 
 
 def value_to_color_continuous(value, warmth=0.5, saturation=1.0):
@@ -313,9 +350,13 @@ def _heat_to_color(t):
         # 红 → 橙
         g = int((t - 0.5) * 4 * 165)
         return (255, g, 0)
+    elif t < 0.875:
+        # 橙 → 黄
+        g = 165 + int((t - 0.75) * 8 * 90)
+        return (255, g, 0)
     else:
-        # 橙 → 黄 → 白
-        b = int((t - 0.75) * 4 * 255)
+        # 黄 → 白
+        b = int((t - 0.875) * 8 * 255)
         return (255, 255, b)
 
 

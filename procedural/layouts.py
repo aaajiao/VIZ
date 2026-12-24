@@ -73,67 +73,53 @@ def spiral_layout(width, height, count, rng, spacing=None):
 
 def force_directed_layout(width, height, count, rng, iterations=50):
     """
-    Simple force-directed layout to distribute points evenly.
+    Spread points evenly: they repel each other while a pull toward the centre
+    keeps them off the canvas edge.
     """
-    # Initialize random positions
-    nodes = [Vec2(rng.uniform(0, width), rng.uniform(0, height)) for _ in range(count)]
+    # Work on a square of side 1 and stretch the result to the canvas, so that
+    # portrait and landscape canvases fill up as well as square ones
+    nodes = [Vec2(rng.uniform(0, 1), rng.uniform(0, 1)) for _ in range(count)]
+    center = Vec2(0.5, 0.5)
 
-    area = width * height
-    k = math.sqrt(area / count)
+    # Strength of the repulsion. Less than the even spacing leaves room at the edges
+    k = 0.6 / math.sqrt(max(1, count))
 
-    center = Vec2(width / 2, height / 2)
-
-    for _ in range(iterations):
-        # Repulsive forces
-        displacements = [Vec2(0, 0) for _ in range(count)]
+    for step in range(iterations):
+        # Cooling: the largest move shrinks to zero, so the points come to rest
+        max_disp = k * 0.3 * (1 - step / iterations)
+        displacements = []
 
         for i in range(count):
+            disp = Vec2(0, 0)
+            # Repulsion between points: k^2 / d
             for j in range(count):
                 if i == j:
                     continue
-
                 delta = nodes[i] - nodes[j]
                 d = length(delta)
-                if d < 0.01:
-                    d = 0.01
+                if d < 1e-5:
+                    d = 1e-5
                     delta = Vec2(rng.uniform(-1, 1), rng.uniform(-1, 1))
+                disp = disp + normalize(delta) * (k * k / d)
 
-                # f_rep = k^2 / d
-                force = (k * k) / d
-                displacements[i] = displacements[i] + normalize(delta) * force
-
-        # Attractive forces (gravity to center)
-        for i in range(count):
+            # Pull toward the centre: d^2 / k
             delta = nodes[i] - center
             d = length(delta)
             if d > 0:
-                # f_att = d^2 / k
-                force = (d * d) / k
-                displacements[i] = (
-                    displacements[i] - normalize(delta) * force * 0.1
-                )  # Weak gravity
+                disp = disp - normalize(delta) * (d * d / k)
+            displacements.append(disp)
 
-        # Apply displacement
-        for i in range(count):
-            disp = displacements[i]
-            d = length(disp)
-            # Limit max displacement (temperature)
-            max_disp = k  # Simple temperature
-            if d > max_disp:
+        for i, disp in enumerate(displacements):
+            if length(disp) > max_disp:
                 disp = normalize(disp) * max_disp
-
             nodes[i] = nodes[i] + disp
 
-            # Bounds check
-            nodes[i].x = min(width - 20, max(20, nodes[i].x))
-            nodes[i].y = min(height - 20, max(20, nodes[i].y))
-
-    return [(n.x, n.y) for n in nodes]
+    return [(n.x * width, n.y * height) for n in nodes]
 
 
 # Extracted from universal_viz_system.py
-# Note: positions in presets include size (x, y, size), but dynamic algos return (x, y).
-# The consumer handles size assignment.
+# Positions are centres on a 1080x1080 canvas and include a size (x, y, size), but dynamic
+# algos return (x, y). The consumer scales presets to the canvas and assigns missing sizes.
 LAYOUT_PRESETS = [
     # Layout 1: Classic Grid-like
     {

@@ -385,7 +385,6 @@ class VisualGrammar:
                 {
                     "type": "color_cycle",
                     "speed": 0.1 + energy * 0.5,
-                    "saturation": 0.7 + energy * 0.3,
                 }
             )
 
@@ -1081,7 +1080,7 @@ class VisualGrammar:
                 {
                     "text": spec.content_timestamp,
                     "position": pos,
-                    "size": 0.6,
+                    "size": 0.75,
                     "opacity": 0.5,
                     "role": "timestamp",
                 }

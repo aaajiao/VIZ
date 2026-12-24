@@ -31,14 +31,17 @@
 """
 
 import math
+import random
 from typing import Any
 
 from procedural.types import Context, Cell, Buffer
 from procedural.core.mathx import clamp
 from procedural.palette import value_to_color, value_to_color_continuous, resolve_color
-from .base import BaseEffect
+from .base import BaseEffect, StepClock
 
 __all__ = ["SlimeDishEffect"]
+
+_TICKS_PER_SECOND = 15
 
 
 class SlimeDishEffect(BaseEffect):
@@ -48,23 +51,26 @@ class SlimeDishEffect(BaseEffect):
     基于代理的化学轨迹模拟，产生有机分支网络图案。
 
     参数 (从 ctx.params 读取):
-        agent_count: 代理数量 (默认 2000, 范围 500-5000)
+        agent_count: 160x160 缓冲区上的代理数量，其他尺寸按面积折算 (默认 2000, 范围 500-5000)
         sensor_distance: 感知距离 (默认 9, 范围 3-15)
         sensor_angle: 感知器张角弧度 (默认 0.4, 范围 0.2-1.0)
         decay_rate: 轨迹衰减率 (默认 0.95, 范围 0.9-0.99)
-        speed: 每帧模拟步数 (默认 3)
+        speed: 每 1/15 秒的模拟步数 (默认 3)
     """
 
     def __init__(self):
         self._trail_map = None
         self._agents = None
-        self._initialized = False
 
     def _init_state(self, ctx: Context) -> None:
         """初始化轨迹地图和代理 - Initialize trail map and agents"""
         w, h = ctx.width, ctx.height
         agent_count = max(0, int(ctx.params.get("agent_count", 2000)))
-        rng = ctx.rng
+        # 按面积折算，任何尺寸的网络一样密 - Scale by area, so every size gets as dense a network
+        agent_count = round(agent_count * w * h / (160 * 160))
+        # 自己的随机流：ctx.rng 每帧都从头开始 - Its own stream: ctx.rng restarts every frame
+        self._rng = rng = random.Random(f"{ctx.seed}:slime")
+        self._clock = StepClock()
 
         # Empty trail map
         self._trail_map = [[0.0] * w for _ in range(h)]
@@ -88,7 +94,7 @@ class SlimeDishEffect(BaseEffect):
     def _step_agents(self, ctx: Context, sensor_dist: float, sensor_angle: float) -> None:
         """更新所有代理 - Update all agents"""
         w, h = ctx.width, ctx.height
-        rng = ctx.rng
+        rng = self._rng
         turn_speed = 0.3
 
         for agent in self._agents:
@@ -152,18 +158,21 @@ class SlimeDishEffect(BaseEffect):
         sensor_distance = ctx.params.get("sensor_distance", 9)
         sensor_angle = ctx.params.get("sensor_angle", 0.4)
         decay_rate = ctx.params.get("decay_rate", 0.95)
-        speed = ctx.params.get("speed", 3)
+        speed = max(0, int(ctx.params.get("speed", 3)))
         warmth = ctx.params.get("warmth", None)
         saturation = ctx.params.get("saturation", None)
 
-        if not self._initialized:
-            self._init_state(ctx)
-            self._initialized = True
-
         w, h = ctx.width, ctx.height
+        if self._agents is None:
+            self._init_state(ctx)
+            # 先跑一秒，让网络成形 - Run one second first, so that the network has formed
+            steps = speed * _TICKS_PER_SECOND
+        else:
+            steps = 0
+        steps += speed * self._clock.advance(ctx.time, _TICKS_PER_SECOND, limit=15)
 
         # Simulation steps
-        for _ in range(int(speed)):
+        for _ in range(steps):
             self._step_agents(ctx, sensor_distance, sensor_angle)
             self._diffuse_and_decay(w, h, decay_rate)
 

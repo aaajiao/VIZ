@@ -9,7 +9,7 @@ Converts real images to colored ASCII art pixel by pixel.
 
 import math
 
-from PIL import Image, ImageColor, ImageDraw, ImageEnhance, ImageFont
+from PIL import Image, ImageColor, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
 from lib.fonts import get_font
 
@@ -24,6 +24,16 @@ CHAR_SETS = {
     "numbers": " 0123456789",
     "money": " .,:;€£¥$₿",
 }
+
+
+def _upright(image):
+    """
+    按 EXIF 方向转正并转成 RGB - Turn an image the way viewers show it, as RGB
+
+    手机竖拍的照片是横着存的，靠方向标记转正。
+    Phones store portrait photos sideways and add an orientation tag.
+    """
+    return ImageOps.exif_transpose(image).convert("RGB")
 
 
 def image_to_ascii_art(
@@ -56,9 +66,10 @@ def image_to_ascii_art(
     """
     # 加载图像
     if isinstance(image_path_or_obj, str):
-        im = Image.open(image_path_or_obj).convert("RGB")
+        with Image.open(image_path_or_obj) as source:
+            im = _upright(source)
     else:
-        im = image_path_or_obj.convert("RGB")
+        im = _upright(image_path_or_obj)
 
     # 获取字符集
     if char_set in CHAR_SETS:
@@ -137,7 +148,25 @@ def image_to_ascii_art(
     return output_image, ascii_string
 
 
-def add_market_overlay(ascii_image, market_data, font_size=48):
+def _fit_line(text, size, max_width):
+    """
+    让一行文字放得下 - Fit text on one line
+
+    先缩小到一半字号，还放不下就截断并加省略号。
+    Shrinks to half the size at most, then cuts the text and adds an ellipsis.
+    """
+    smallest = max(1, size // 2)
+    while size > smallest and get_font(size).getlength(text) > max_width:
+        size -= 1
+    font = get_font(size)
+    if font.getlength(text) <= max_width:
+        return text, size
+    while text and font.getlength(text + "…") > max_width:
+        text = text[:-1]
+    return text + "…", size
+
+
+def add_market_overlay(ascii_image, market_data, font_size=48, warnings=None):
     """
     在 ASCII 图像上叠加市场数据文字 - Overlay market data text on ASCII image
 
@@ -145,7 +174,11 @@ def add_market_overlay(ascii_image, market_data, font_size=48):
         ascii_image: PIL Image 对象
         market_data: dict with 'headline', 'metrics', 'timestamp'
         font_size: 字体大小
+        warnings: 可选列表，放不下而截断或省略的内容会记在里面
+            optional list that receives a note about everything cut or left out
     """
+    if warnings is None:
+        warnings = []
     draw = ImageDraw.Draw(ascii_image)
     width, height = ascii_image.size
 
@@ -159,31 +192,54 @@ def add_market_overlay(ascii_image, market_data, font_size=48):
 
     draw = ImageDraw.Draw(ascii_image)
 
-    font_large = get_font(font_size)
-    font_small = get_font(font_size // 2)
+    margin = 20
+    small = font_size // 2
+
+    def one_line(text):
+        """换行变成空格，字体量不了多行 - Line breaks become spaces: the font measures single lines"""
+        return " ".join((text or "").split())
 
     # 标题
-    headline = market_data.get("headline", "")
+    headline = one_line(market_data.get("headline"))
     if headline:
-        draw.text((20, height - 110), headline, font=font_large, fill=(255, 255, 255))
-
-    # 指标
-    metrics = market_data.get("metrics", [])
-    x_offset = 20
-    for metric in metrics:
+        full = headline
+        headline, size = _fit_line(headline, font_size, width - 2 * margin)
+        if headline != full:
+            warnings.append(f"headline cut to '{headline}': the image is too narrow")
         draw.text(
-            (x_offset, height - 50), metric, font=font_small, fill=(200, 200, 200)
+            (margin, height - 110), headline, font=get_font(size), fill=(255, 255, 255)
         )
-        x_offset += int(draw.textlength(metric, font=font_small)) + 20
 
-    # 时间戳
-    timestamp = market_data.get("timestamp", "")
+    # 时间戳，右对齐
+    room = width - 2 * margin
+    timestamp = one_line(market_data.get("timestamp"))
     if timestamp:
+        full = timestamp
+        timestamp, size = _fit_line(timestamp, small, room)
+        if timestamp != full:
+            warnings.append(f"timestamp cut to '{timestamp}': the image is too narrow")
+        font = get_font(size)
         draw.text(
-            (width - 200, height - 50),
+            (width - margin, height - 50),
             timestamp,
-            font=font_small,
+            font=font,
             fill=(150, 150, 150),
+            anchor="ra",
         )
+        room -= int(font.getlength(timestamp)) + margin
+
+    # 指标，放在时间戳左边
+    # 放不下就从末尾整条省略，不把数字截断 - Leave out whole metrics rather than cut a number
+    shown = [one_line(m) for m in market_data.get("metrics") or []]
+    left_out = []
+    while shown:
+        text = "  ".join(shown)
+        fitted, size = _fit_line(text, small, room) if room > 0 else ("", small)
+        if fitted == text:
+            draw.text((margin, height - 50), text, font=get_font(size), fill=(200, 200, 200))
+            break
+        left_out.insert(0, shown.pop())
+    if left_out:
+        warnings.append(f"metrics left out: {left_out}, the image is too narrow")
 
     return ascii_image

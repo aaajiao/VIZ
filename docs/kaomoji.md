@@ -114,22 +114,22 @@ MOOD_CATEGORIES = {
 ### 字体
 
 - 主字体：自带的 Unifont-JP（`lib/fonts.py::get_font`）
-- 字号：`min(200, max(1, 10 * size))`
-  - size=1 → 10pt，size=20 → 200pt（上限 200pt）
+- 字号：`10 * scale` 像素，可以是小数，所以呼吸动画是平滑的
+- 比画布宽的脸会缩小到放得下（`lib/text.py::fit_size`）
+- `x`、`y` 是脸的中心。连同动画幅度在内，整张脸始终在画布里
 - 回退：系统里的 Unifont、IPA、DejaVu 等字体，再回退到 `ImageFont.load_default()`
 
 ### 描边效果
 
-1. **轮廓层**：8 方向偏移绘制（`outline_offset = max(1, min(4, 2 * size))`）
-   - 颜色：主色的 1/3 亮度（`c // 3`）或自定义 `outline_color`
-2. **加粗层**：多次叠加绘制（`bold_range = min(size, 4)`）
-   - 颜色：主色
+`lib/text.py::draw_text` 画颜文字、文字和装饰，由下到上分三层，尺寸都按字号取比例：
+
+1. **发光层**：模糊半径为字号的 25%（没有 `glow_color` 时省略）
+2. **轮廓层**：字形向外扩 7%，颜色是 `outline_color`，没给时用主色的 1/3 亮度
+3. **字形层**：加粗 2%，颜色是主色。情感管线会先保证它与轮廓的对比度至少 4.5
 
 ### 多行渲染
 
-- 行高：`max(12, int(10 * size * 1.2))`
-- 每行独立描边 + 加粗
-- Y 偏移：`current_y = y + line_idx * line_height`
+行高是字号的 1.2 倍，各行居中对齐。
 
 ---
 
@@ -158,7 +158,8 @@ y_offset = amplitude * sin(time * speed + phase)
 ```python
 hue = (base_hue + time * speed) % 1.0
 color = hsv_to_rgb(hue, saturation, value)
-# 效果: 色相随时间旋转
+# 没给的 base_hue、saturation、value 取自精灵自己的颜色
+# 效果: 从自己的颜色出发，色相随时间旋转
 ```
 
 ### 动画组合

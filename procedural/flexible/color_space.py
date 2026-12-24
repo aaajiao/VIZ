@@ -44,6 +44,9 @@ class ContinuousColorSpace:
 
     # 色温锚点: warmth → 基础色相 (HSV)
     # 0.0=冷(蓝) → 0.5=中性(绿) → 1.0=暖(红)
+    # 最后一段越过红色到粉色，写成负数，否则插值会倒着穿过整个色环
+    # The last step crosses red into pink. It is negative, or the interpolation
+    # would run backwards through every other hue
     _WARMTH_HUE_CURVE = [
         (0.0, 0.75),   # 紫罗兰 violet
         (0.10, 0.65),  # 蓝紫 blue-violet
@@ -55,7 +58,7 @@ class ContinuousColorSpace:
         (0.70, 0.12),  # 黄 yellow
         (0.80, 0.05),  # 橙 orange
         (0.90, 0.00),  # 红 red
-        (1.0, 0.92),   # 洋红/粉 magenta/pink
+        (1.0, -0.08),  # 洋红/粉 magenta/pink
     ]
 
     def warmth_to_hue(self, warmth: float) -> float:
@@ -79,9 +82,9 @@ class ContinuousColorSpace:
             w1, h1 = curve[i + 1]
             if warmth <= w1:
                 t = (warmth - w0) / (w1 - w0) if w1 > w0 else 0.0
-                return mix(h0, h1, t)
+                return mix(h0, h1, t) % 1.0
 
-        return curve[-1][1]
+        return curve[-1][1] % 1.0
 
     def sample(
         self,
@@ -175,12 +178,12 @@ class ContinuousColorSpace:
         gr, gg, gb = colorsys.hsv_to_rgb(base_hue, glow_s, glow_v)
         glow = (int(gr * 255), int(gg * 255), int(gb * 255))
 
-        # 轮廓色: 主色的暗化版本
-        or_, og, ob = colorsys.hsv_to_rgb(base_hue, saturation * 0.6, 0.35)
+        # 轮廓色: 主色的暗化版本，够暗才衬得出鲜艳的主色
+        or_, og, ob = colorsys.hsv_to_rgb(base_hue, saturation * 0.6, 0.18)
         outline = (int(or_ * 255), int(og * 255), int(ob * 255))
 
-        # 暗色: 极暗参考色
-        dr, dg, db = colorsys.hsv_to_rgb(base_hue, saturation * 0.4, 0.28)
+        # 暗色: 装饰和粒子用，比背景亮、比文字暗
+        dr, dg, db = colorsys.hsv_to_rgb(base_hue, saturation * 0.4, 0.45)
         dim = (int(dr * 255), int(dg * 255), int(db * 255))
 
         return {
@@ -214,6 +217,49 @@ class ContinuousColorSpace:
             (r, g, b)
         """
         return self.sample(value, warmth=warmth, saturation=saturation)
+
+
+def palette_from_colors(colors: list[tuple[int, int, int]]) -> dict[str, tuple[int, int, int]]:
+    """
+    从自定义颜色列表挑出精灵用的颜色 - Pick sprite colors out of a custom color list
+
+    返回与 generate_palette() 相同的键：主色取最鲜明的颜色，副色取与主色反差最大的鲜明颜色，
+    强调色取最亮的颜色，背景和轮廓取最暗的颜色。
+    The keys match generate_palette(): the most vivid color is primary, the vivid
+    color farthest from it is secondary, the brightest is the accent, and the
+    darkest gives the background and the outline.
+    """
+
+    def vividness(color):
+        _, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in color))
+        return v * (0.4 + 0.6 * s)
+
+    def at_value(color, value):
+        h, s, _ = colorsys.rgb_to_hsv(*(c / 255 for c in color))
+        r, g, b = colorsys.hsv_to_rgb(h, s, value)
+        return (int(r * 255), int(g * 255), int(b * 255))
+
+    colors = [tuple(c) for c in colors]
+    primary = max(colors, key=vividness)
+    secondary = max(
+        colors,
+        key=lambda c: vividness(c) * (1 + math.dist(c, primary) / 255),
+    )
+    accent = max(colors, key=lambda c: (sum(c), vividness(c)))
+    darkest = min(colors, key=lambda c: (max(c), sum(c)))
+    # 最暗的颜色近黑时没有色相可用，轮廓改从主色取
+    # A near-black darkest color carries no hue, so the outline takes the primary's
+    shade = darkest if max(darkest) >= 30 else primary
+
+    return {
+        "bg": at_value(shade, 0.08),
+        "primary": primary,
+        "secondary": secondary,
+        "accent": accent,
+        "glow": primary,
+        "outline": at_value(shade, 0.18),
+        "dim": at_value(shade, 0.45),
+    }
 
 
 def interpolate_palettes(

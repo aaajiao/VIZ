@@ -952,6 +952,7 @@ def cmd_generate(args):
             raise
 
         results.append(result_entry)
+        content_warnings.extend(w for w in pipe.warnings if w not in content_warnings)
 
     # === 6. Output JSON ===
     output = {
@@ -1029,7 +1030,7 @@ def cmd_convert(args):
         content = make_content({k: overlay_input[k] for k in fields if k in overlay_input})
         warnings.extend(content["_warnings"])
         overlay_data = {k: content[k] for k in fields if overlay_input.get(k)}
-        ascii_image = add_market_overlay(ascii_image, overlay_data)
+        ascii_image = add_market_overlay(ascii_image, overlay_data, warnings=warnings)
 
     # Save
     output_dir = args.output_dir or os.path.join(_script_dir, "media")

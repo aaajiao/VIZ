@@ -46,7 +46,7 @@ Best for: Panic, anger, intense negative emotions
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| intensity | 1.0 | 0.5-3.0 | Fire intensity |
+| intensity | 1.0 | 0.5-3.0 | Fire intensity and height (1.0 fills about half the image) |
 
 ---
 
@@ -317,8 +317,8 @@ Best for: Meditative, calm, passive observation
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| spawn_rate | 0.3 | 0.1-0.8 | Particle spawn probability |
-| gravity_speed | 2 | 1-5 | Physics steps per frame |
+| spawn_rate | 0.3 | 0.1-0.8 | Particle spawn probability and height of the dunes |
+| gravity_speed | 2 | 1-5 | How fast the sand falls |
 | particle_types | 2 | 1-3 | Distinct color types |
 
 ---
@@ -335,11 +335,11 @@ Best for: Biological, organic, contemplative moods
 
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
-| agent_count | 2000 | 500-5000 | Number of agents |
+| agent_count | 2000 | 500-5000 | Number of agents at 1080×1080; other sizes scale by area |
 | sensor_distance | 9 | 3-15 | Agent sensing range |
 | sensor_angle | 0.4 | 0.2-1.0 | Sensor cone angle (rad) |
-| decay_rate | 0.95 | 0.9-0.99 | Trail decay per frame |
-| speed | 3 | 1-5 | Simulation steps per frame |
+| decay_rate | 0.95 | 0.9-0.99 | Trail decay per step |
+| speed | 3 | 1-5 | Simulation steps per 1/15 s |
 
 ---
 
@@ -356,7 +356,7 @@ Best for: Energetic, excited, joyful moods
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
 | attractor_count | 4 | 2-8 | Moving wave sources |
-| frequency | 0.5 | 0.1-2.0 | Wave frequency |
+| frequency | 0.5 | 0.1-2.0 | Wave frequency (1.0 = six waves across the short side) |
 | speed | 1.0 | 0.1-3.0 | Attractor movement speed |
 | bounce | true | bool | Bounce vs. wrap at edges |
 
