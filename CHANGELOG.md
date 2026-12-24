@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
+A repair release: options do what the docs say, the same input gives the same bytes, and text, faces and almost-black backgrounds can be seen. Seeds from 0.8.0 render differently, and Python 3.15 is now required.
+
 ### Fixed
 
 - Same input and seed now give byte-identical PNG and GIF files. Kaomoji faces were picked from an unseeded global random source at render time, so every run differed and faces changed on every GIF frame. Existing seeds keep their layout but show different faces.
