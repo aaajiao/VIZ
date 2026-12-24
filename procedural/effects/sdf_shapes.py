@@ -106,7 +106,7 @@ class SDFShapesEffect(BaseEffect):
                 - speed: 动画速度
         """
         # 提取参数
-        shape_count = ctx.params.get("shape_count", 5)
+        shape_count = max(0, int(ctx.params.get("shape_count", 5)))
         shape_type = ctx.params.get("shape_type", "circle")
         radius_min = ctx.params.get("radius_min", 0.05)
         radius_max = ctx.params.get("radius_max", 0.15)

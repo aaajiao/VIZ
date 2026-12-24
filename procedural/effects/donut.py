@@ -117,7 +117,7 @@ class DonutEffect(BaseEffect):
         # 观察距离 (将环面放在合适的位置)
         K2 = 5.0
         # 屏幕缩放因子
-        K1 = w * K2 * 3.0 / (8.0 * (R1 + R2))
+        K1 = w * K2 * 3.0 / (8.0 * max(0.1, R1 + R2))
 
         theta_step = 2.0 * math.pi / THETA_STEPS
         phi_step = 2.0 * math.pi / PHI_STEPS

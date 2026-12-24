@@ -19,6 +19,9 @@ Usage:
     # Image to ASCII conversion
     python3 viz.py convert image.png --charset blocks
 
+    # Replay an earlier image from the JSON saved next to it
+    python3 viz.py generate --input ./media/viz_20260203_120000_s42.json --output-dir ./replay
+
     # Query available options
     python3 viz.py capabilities
 """
@@ -26,11 +29,15 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import inspect
+import itertools
 import json
+import math
 import os
-import select
 import sys
+import threading
 import time
+import traceback
 from typing import Any, cast
 
 from viz_version import __version__
@@ -55,17 +62,30 @@ _VALID_DECORATIONS = {
 }
 _VALID_BLEND_MODES = {"ADD", "SCREEN", "OVERLAY", "MULTIPLY"}
 _VALID_COMPOSITION_MODES = {"blend", "masked_split", "radial_masked", "noise_masked", "sdf_masked"}
+_NAME_OVERRIDES = (
+    "effect",
+    "layout",
+    "decoration",
+    "gradient",
+    "composition_mode",
+    "mask_type",
+    "style",
+    "variant",
+    "color_scheme",
+)
 
 
-def _save_input_json(json_path, content_data, variant_seed):
-    """保存输入 JSON - Save input JSON alongside output for reproducibility"""
-    record = dict(content_data)
-    record["seed"] = variant_seed
+# stdin 是打开但没有数据的管道时，最多等这么久 - Longest wait on an open but silent pipe
+_STDIN_WAIT_SECONDS = 3.0
+
+
+def _print_json(payload, indent=None):
+    """输出 JSON 到 stdout - Print JSON to stdout"""
     try:
-        with open(json_path, "w", encoding="utf-8") as f:
-            json.dump(record, f, ensure_ascii=False, indent=2)
-    except OSError:
-        pass
+        print(json.dumps(payload, ensure_ascii=False, indent=indent))
+    except UnicodeEncodeError:
+        # stdout 编码放不下时改用 \uXXXX 转义 - Fall back to escapes the encoding can hold
+        print(json.dumps(payload, indent=indent))
 
 
 def _error_exit(message, errors=None):
@@ -73,8 +93,141 @@ def _error_exit(message, errors=None):
     result = {"status": "error", "message": message}
     if errors:
         result["errors"] = errors
-    print(json.dumps(result))
+    _print_json(result)
     sys.exit(1)
+
+
+def _read_stdin(wait):
+    """
+    读取 stdin 直到 EOF - Read stdin to EOF
+
+    有些沙箱会留下一个打开但永远没有数据的管道，所以只给第一个字节设时限；
+    数据一旦开始到达，就一直读到 EOF。用线程而不是 select()，因为 Windows 的
+    select() 不支持管道。
+    Some sandboxes leave stdin as an open pipe that never sends anything, so
+    only the first byte has a deadline. Once data arrives, read to EOF. A thread
+    is used because select() does not accept pipes on Windows.
+
+    Args:
+        wait: 等待第一个字节的秒数，None 表示一直等 - seconds to wait for the first byte
+
+    Returns:
+        (bytes, problem): problem 是没读到时的原因，否则为 None
+    """
+    try:
+        if wait is not None and sys.stdin.isatty():
+            return b"", None
+        fd = sys.stdin.fileno()
+    except (AttributeError, OSError, ValueError):
+        # 进程没有可用的 stdin - The process has no usable stdin
+        return b"", None
+
+    chunks = []
+    failures = []
+    first = threading.Event()
+
+    def pump():
+        try:
+            while chunk := os.read(fd, 65536):
+                chunks.append(chunk)
+                first.set()
+        except OSError as e:
+            failures.append(e)
+        finally:
+            first.set()
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    if not first.wait(wait):
+        return b"", (
+            f"stdin ignored: the pipe is open but sent nothing within {wait:g}s; "
+            "pass --input - to wait for it"
+        )
+    reader.join()
+    if failures:
+        return b"", f"stdin ignored: {failures[0]}"
+    return b"".join(chunks), None
+
+
+def _load_input(source, warnings):
+    """
+    读取输入 JSON 对象 - Load the input JSON object
+
+    Args:
+        source: --input 的值：文件路径、"-" (一直等 stdin) 或 None (自动检测 stdin)
+        warnings: 警告列表，读不到 stdin 时追加
+
+    Returns:
+        dict: 没有输入时为空
+    """
+    if source and source != "-":
+        label = f"JSON in {source}"
+        try:
+            with open(source, "rb") as f:
+                raw = f.read()
+        except OSError as e:
+            _error_exit(f"Cannot read --input: {e}")
+    else:
+        label = "stdin JSON"
+        raw, problem = _read_stdin(None if source else _STDIN_WAIT_SECONDS)
+        if problem and source:
+            _error_exit(problem)
+        if problem:
+            warnings.append(problem)
+
+    if not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError as e:
+        _error_exit(f"Invalid {label}: {e}")
+    if not isinstance(data, dict):
+        _error_exit(f"Invalid {label}: expected an object, got {type(data).__name__}")
+    return data
+
+
+def _prepare_output_dir(output_dir):
+    """创建输出目录 - Create the output directory"""
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+    except OSError as e:
+        _error_exit(f"Cannot create output directory: {e}")
+
+
+def _claim_name(output_dir, stem, claim_ext, sibling_exts=()):
+    """
+    占用一个没有被用过的输出文件名 - Claim an output name nothing else is using
+
+    独占创建 `{stem}{claim_ext}`。同一秒内的另一次运行占用了它时，
+    依次尝试 `{stem}-2`、`{stem}-3`……
+    Creates `{stem}{claim_ext}` exclusively, so parallel runs in the same second
+    get `{stem}-2`, `{stem}-3` and so on instead of overwriting each other.
+
+    Returns:
+        str: 不带扩展名的完整路径 - full path without extension
+    """
+    for n in itertools.count(1):
+        base = os.path.join(output_dir, stem if n == 1 else f"{stem}-{n}")
+        if any(os.path.exists(base + ext) for ext in sibling_exts):
+            continue
+        try:
+            with open(base + claim_ext, "x"):
+                return base
+        except FileExistsError:
+            continue
+        except OSError as e:
+            _error_exit(f"Cannot write to output directory: {e}")
+
+
+def _save_input_json(json_path, record, warnings):
+    """保存输入 JSON - Save input JSON alongside output for reproducibility"""
+    try:
+        # backslashreplace 把孤立代理字符写成合法的 JSON 转义
+        # backslashreplace writes lone surrogates as valid JSON escapes
+        with open(json_path, "w", encoding="utf-8", errors="backslashreplace") as f:
+            json.dump(record, f, ensure_ascii=False, indent=2)
+    except OSError as e:
+        warnings.append(f"input parameters not saved: {e}")
 
 
 def _parse_compound_arg(arg_str):
@@ -102,6 +255,44 @@ def _parse_compound_arg(arg_str):
     return result
 
 
+def _normalize_chain(value, field):
+    """
+    统一变换链/后处理链的写法 - Normalize a transform or post-FX chain
+
+    'name:key=val' 字符串和 {"type": name, ...} 对象都转成字典列表。
+    """
+    if isinstance(value, (str, dict)):
+        value = [value]
+    if not isinstance(value, list):
+        raise ValueError(f"{field} must be a list, got {type(value).__name__}")
+    chain = []
+    for item in value:
+        if isinstance(item, str):
+            item = _parse_compound_arg(item)
+        elif not isinstance(item, dict) or not isinstance(item.get("type"), str):
+            raise ValueError(
+                f"{field} entries must be 'name:key=value' strings or objects "
+                f"with a \"type\", got {item!r}"
+            )
+        chain.append(item)
+    return chain
+
+
+def _is_number(value):
+    """有限数字 - A finite number"""
+    return isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def _is_animated(value):
+    """动画参数规格 {"base", "speed", ...} - Animated kwarg spec"""
+    return (
+        isinstance(value, dict)
+        and "base" in value
+        and "speed" in value
+        and all(_is_number(value.get(k, 0)) for k in ("base", "speed", "amp"))
+    )
+
+
 def _validate_overrides(overrides):
     """
     覆盖参数白名单校验 - Validate override values against known whitelists
@@ -109,6 +300,18 @@ def _validate_overrides(overrides):
     Returns list of error strings (empty = valid).
     """
     errors = []
+
+    # 选项名必须是字符串 - Option names must be strings
+    names = {k: overrides[k] for k in _NAME_OVERRIDES if k in overrides}
+    if isinstance(overrides.get("overlay"), dict):
+        for k in ("effect", "blend"):
+            if overrides["overlay"].get(k):
+                names[f"overlay.{k}"] = overrides["overlay"][k]
+    for name, value in names.items():
+        if not isinstance(value, str):
+            errors.append(f"{name} must be a string, got {type(value).__name__}")
+    if errors:
+        return errors
 
     if "effect" in overrides:
         from procedural.effects import EFFECT_REGISTRY
@@ -172,6 +375,18 @@ def _validate_overrides(overrides):
                 errors.append(
                     f"Unknown transform '{t_type}', valid: {sorted(TRANSFORM_REGISTRY.keys())}"
                 )
+                continue
+            # 变换函数不接受未知参数 - Transform functions reject unknown kwargs
+            accepted = list(inspect.signature(TRANSFORM_REGISTRY[t_type]).parameters)[2:]
+            for key, val in t.items() if isinstance(t, dict) else ():
+                if key == "type":
+                    continue
+                if key not in accepted:
+                    errors.append(
+                        f"Unknown parameter '{key}' for transform '{t_type}', valid: {accepted}"
+                    )
+                elif not (_is_number(val) or _is_animated(val)):
+                    errors.append(f"transform {t_type}.{key} must be a number, got {val!r}")
 
     if "postfx_chain" in overrides:
         from procedural.postfx import POSTFX_REGISTRY
@@ -182,6 +397,10 @@ def _validate_overrides(overrides):
                 errors.append(
                     f"Unknown postfx '{p_type}', valid: {sorted(POSTFX_REGISTRY.keys())}"
                 )
+                continue
+            for key, val in p.items() if isinstance(p, dict) else ():
+                if key != "type" and not _is_number(val):
+                    errors.append(f"postfx {p_type}.{key} must be a number, got {val!r}")
 
     if "composition_mode" in overrides:
         if overrides["composition_mode"] not in _VALID_COMPOSITION_MODES:
@@ -204,10 +423,6 @@ def _validate_overrides(overrides):
             errors.append(
                 f"Unknown style '{overrides['style']}', valid: {VALID_STYLES}"
             )
-
-    if "variant" in overrides:
-        if not isinstance(overrides["variant"], str):
-            errors.append(f"variant must be a string, got {type(overrides['variant']).__name__}")
 
     if overrides.get("color_scheme"):
         from procedural.palette import COLOR_SCHEMES
@@ -236,19 +451,8 @@ def cmd_generate(args):
     from lib.content import make_content, content_has_data
 
     # === 1. Parse input ===
-    # Try reading stdin JSON (non-blocking: skip if no data available)
-    stdin_data = {}
-    if not sys.stdin.isatty():
-        try:
-            ready, _, _ = select.select([sys.stdin], [], [], 0.1)
-            if ready:
-                raw = sys.stdin.read()
-                if raw.strip():
-                    stdin_data = json.loads(raw)
-        except json.JSONDecodeError as e:
-            _error_exit(f"Invalid stdin JSON: {e}")
-        except (IOError, OSError):
-            pass
+    content_warnings: list[str] = []
+    stdin_data = _load_input(args.input, content_warnings)
 
     # Merge CLI args over stdin data
     content_data = dict(stdin_data)
@@ -348,7 +552,7 @@ def cmd_generate(args):
         content_data["height"] = args.height
 
     content = make_content(content_data)
-    content_warnings = content.pop("_warnings", [])
+    content_warnings.extend(content.pop("_warnings", []))
 
     # === 2. Resolve emotion ===
     emotion_vector = None
@@ -377,7 +581,7 @@ def cmd_generate(args):
                     raise ValueError(f"vad[{i}] = {v} out of range [-1, 1]")
 
             emotion_vector = EmotionVector(*parts)
-        except ValueError as e:
+        except (TypeError, ValueError) as e:
             _error_exit(f"Invalid --vad: {e}")
     elif emotion_name:
         emotion_name = emotion_name  # Will be passed to pipeline
@@ -396,19 +600,23 @@ def cmd_generate(args):
         "body": content.get("body"),
         "vocabulary": vocab,
     }
+    has_data = content_has_data(pipeline_content)
 
     # === 4. Determine seed ===
     import random
 
     raw_seed = content.get("seed")
     if raw_seed is not None:
-        seed = int(raw_seed)
+        try:
+            seed = int(raw_seed)
+        except (TypeError, ValueError, OverflowError):
+            _error_exit(f"Invalid seed: expected an integer, got {raw_seed!r}")
     else:
         seed = random.randint(0, 999999)
 
     # === 5. Generate ===
     output_dir = args.output_dir or os.path.join(_script_dir, "media")
-    os.makedirs(output_dir, exist_ok=True)
+    _prepare_output_dir(output_dir)
     timestamp_str = time.strftime("%Y%m%d_%H%M%S")
 
     # Compute output and internal resolution
@@ -439,10 +647,17 @@ def cmd_generate(args):
         overrides["overlay"] = content["overlay"]
     if content.get("params"):
         overrides["params"] = content["params"]
-    if content.get("transforms"):
-        overrides["domain_transforms"] = content["transforms"]
-    if content.get("postfx"):
-        overrides["postfx_chain"] = content["postfx"]
+    try:
+        if content.get("transforms"):
+            overrides["domain_transforms"] = _normalize_chain(
+                content["transforms"], "transforms"
+            )
+        if content.get("postfx"):
+            overrides["postfx_chain"] = _normalize_chain(content["postfx"], "postfx")
+        if isinstance(content.get("mask"), str):
+            content["mask"] = _parse_compound_arg(content["mask"])
+    except ValueError as e:
+        _error_exit(f"Invalid override values: {e}")
     if content.get("composition"):
         overrides["composition_mode"] = content["composition"]
     if content.get("mask"):
@@ -461,26 +676,19 @@ def cmd_generate(args):
     if content.get("palette"):
         overrides["palette"] = content["palette"]
 
-    # Style preset resolution (after overrides dict is built, before pipeline)
-    style_name = content.get("style") or getattr(args, "style", None)
-    if style_name:
-        from procedural.style_presets import resolve_style, VALID_STYLES
-
-        if style_name not in VALID_STYLES:
-            content_warnings.append(
-                f"Unknown style '{style_name}', valid: {VALID_STYLES}. Ignored."
-            )
-        else:
-            style_overrides = resolve_style(style_name, seed, overrides)
-            # Merge: explicit overrides take priority over style
-            for k, v in style_overrides.items():
-                if k not in overrides:
-                    overrides[k] = v
-
     # Validate overrides against known values
     errors = _validate_overrides(overrides)
     if errors:
         _error_exit("Invalid override values", errors=errors)
+
+    from procedural.style_presets import resolve_style, VALID_STYLES
+
+    style_name = content.get("style")
+    if style_name and style_name not in VALID_STYLES:
+        content_warnings.append(
+            f"Unknown style '{style_name}', valid: {VALID_STYLES}. Ignored."
+        )
+        style_name = None
 
     results: list[dict[str, Any]] = []
 
@@ -496,75 +704,67 @@ def cmd_generate(args):
     for variant_idx in range(variant_count):
         variant_seed = seed + variant_idx
 
-        if is_video:
-            suffix = f"_v{variant_idx}" if variant_count > 1 else ""
-            output_path = os.path.join(output_dir, f"viz_{timestamp_str}_s{variant_seed}{suffix}.gif")
+        # 每个变体按自己的种子解析风格，单独重放时才能得到同一张图；显式覆盖优先
+        # Each variant resolves the style from its own seed, so it can be replayed
+        # alone. Explicit overrides win over the style.
+        variant_overrides = dict(overrides)
+        if style_name:
+            variant_overrides.update(resolve_style(style_name, variant_seed, overrides))
 
-            pipe.generate_video(
-                text=body_text,
-                emotion=emotion_name,
-                emotion_vector=emotion_vector,
-                seed=variant_seed,
-                title=title_text,
-                content=pipeline_content
-                if content_has_data(pipeline_content)
-                else None,
-                duration=duration,
-                fps=fps,
-                output_path=output_path,
-                overrides=overrides or None,
-            )
+        suffix = f"_v{variant_idx}" if variant_count > 1 else ""
+        output_base = _claim_name(
+            output_dir,
+            f"viz_{timestamp_str}_s{variant_seed}{suffix}",
+            ".json",
+            (".png", ".gif", ".mp4"),
+        )
+        input_json_path = output_base + ".json"
+        output_path = output_base + (".gif" if is_video else ".png")
 
-            result_entry = {
-                "path": os.path.abspath(output_path),
-                "seed": variant_seed,
-                "format": "gif",
-                "duration": duration,
-                "fps": fps,
-            }
+        render_args: dict[str, Any] = {
+            "text": body_text,
+            "emotion": emotion_name,
+            "emotion_vector": emotion_vector,
+            "seed": variant_seed,
+            "title": title_text,
+            "content": pipeline_content if has_data else None,
+            "output_path": output_path,
+            "overrides": variant_overrides or None,
+        }
+        result_entry: dict[str, Any] = {
+            "path": os.path.abspath(output_path),
+            "seed": variant_seed,
+            "format": "gif" if is_video else "png",
+        }
 
-            if want_mp4:
-                from procedural.engine import Engine
+        try:
+            if is_video:
+                pipe.generate_video(duration=duration, fps=fps, **render_args)
+                result_entry["duration"] = duration
+                result_entry["fps"] = fps
 
-                mp4_path = output_path.replace(".gif", ".mp4")
-                frames = pipe.last_frames
-                if frames and Engine.save_mp4(frames, mp4_path, fps=fps):
-                    result_entry["mp4_path"] = os.path.abspath(mp4_path)
+                if want_mp4:
+                    from procedural.engine import Engine
 
-            results.append(result_entry)
+                    mp4_path = output_base + ".mp4"
+                    frames = pipe.last_frames
+                    if frames and Engine.save_mp4(frames, mp4_path, fps=fps):
+                        result_entry["mp4_path"] = os.path.abspath(mp4_path)
+            else:
+                pipe.generate(**render_args)
+        except BaseException:
+            os.remove(input_json_path)
+            raise
 
-            # Save input JSON alongside output
-            input_json_path = os.path.splitext(output_path)[0] + ".json"
-            _save_input_json(input_json_path, content_data, variant_seed)
+        results.append(result_entry)
 
-        else:
-            suffix = f"_v{variant_idx}" if variant_count > 1 else ""
-            output_path = os.path.join(output_dir, f"viz_{timestamp_str}_s{variant_seed}{suffix}.png")
-
-            pipe.generate(
-                text=body_text,
-                emotion=emotion_name,
-                emotion_vector=emotion_vector,
-                seed=variant_seed,
-                title=title_text,
-                content=pipeline_content
-                if content_has_data(pipeline_content)
-                else None,
-                output_path=output_path,
-                overrides=overrides or None,
-            )
-
-            results.append(
-                {
-                    "path": os.path.abspath(output_path),
-                    "seed": variant_seed,
-                    "format": "png",
-                }
-            )
-
-            # Save input JSON alongside output
-            input_json_path = os.path.splitext(output_path)[0] + ".json"
-            _save_input_json(input_json_path, content_data, variant_seed)
+        # 记录足以单独重放这张图的参数 - Record what it takes to replay this one image
+        record = {k: v for k, v in content_data.items() if k != "variants"}
+        record["seed"] = variant_seed
+        if has_data:
+            record["timestamp"] = content["timestamp"]
+        record["viz_version"] = __version__
+        _save_input_json(input_json_path, record, content_warnings)
 
     # === 6. Output JSON ===
     output = {
@@ -576,7 +776,7 @@ def cmd_generate(args):
     if content_warnings:
         output["warnings"] = content_warnings
 
-    print(json.dumps(output, ensure_ascii=False))
+    _print_json(output)
 
 
 def cmd_convert(args):
@@ -628,30 +828,32 @@ def cmd_convert(args):
     except Exception as e:
         _error_exit(f"Failed to process image: {e}")
 
-    # Optional overlay from stdin (non-blocking)
-    overlay_data = {}
-    if not sys.stdin.isatty():
-        try:
-            ready, _, _ = select.select([sys.stdin], [], [], 0.1)
-            if ready:
-                raw = sys.stdin.read()
-                if raw.strip():
-                    overlay_data = json.loads(raw)
-        except json.JSONDecodeError as e:
-            _error_exit(f"Invalid stdin JSON: {e}")
-        except (IOError, OSError):
-            pass
+    # Optional overlay from stdin or --input
+    from lib.content import make_content
 
-    if overlay_data:
+    warnings: list[str] = []
+    overlay_input = _load_input(args.input, warnings)
+    if overlay_input:
+        content = make_content(overlay_input)
+        warnings.extend(content["_warnings"])
+        overlay_data = {
+            k: content[k]
+            for k in ("headline", "metrics", "timestamp")
+            if overlay_input.get(k)
+        }
         ascii_image = add_market_overlay(ascii_image, overlay_data)
 
     # Save
     output_dir = args.output_dir or os.path.join(_script_dir, "media")
-    os.makedirs(output_dir, exist_ok=True)
+    _prepare_output_dir(output_dir)
     timestamp_str = time.strftime("%Y%m%d_%H%M%S")
-    output_path = os.path.join(output_dir, f"convert_{timestamp_str}.png")
+    output_path = _claim_name(output_dir, f"convert_{timestamp_str}", ".png") + ".png"
 
-    ascii_image.save(output_path, "PNG", quality=95)
+    try:
+        ascii_image.save(output_path, "PNG", quality=95)
+    except BaseException:
+        os.remove(output_path)
+        raise
 
     result = {
         "status": "ok",
@@ -659,7 +861,9 @@ def cmd_convert(args):
         "size": list(ascii_image.size),
         "charset": charset,
     }
-    print(json.dumps(result, ensure_ascii=False))
+    if warnings:
+        result["warnings"] = warnings
+    _print_json(result)
 
 
 def cmd_capabilities(args):
@@ -725,7 +929,7 @@ def cmd_capabilities(args):
             "body": "string - text for emotion inference (fallback)",
             "emotion": "string - emotion name from emotions list",
             "vad": "string 'V,A,D' or [V,A,D] - direct VAD vector",
-            "timestamp": "string - timestamp to display",
+            "timestamp": "string|null - timestamp drawn with headline/metrics/body (default: now, null hides it)",
             "style": "string - visual style preset (geometric|organic|retro|psychedelic|minimal|brutal|ethereal|glitch)",
             "effect": "string - background effect name",
             "seed": "int - reproducibility seed",
@@ -766,6 +970,7 @@ def cmd_capabilities(args):
                 "path": "string - absolute path to output PNG",
                 "size": "[width, height] - output image dimensions",
                 "charset": "string - character set used",
+                "warnings": "list[string]|absent - present when inputs were sanitized",
             },
         },
     }
@@ -779,7 +984,7 @@ def cmd_capabilities(args):
 
     format_type = args.format if hasattr(args, "format") else "json"
     if format_type == "json":
-        print(json.dumps(capabilities, ensure_ascii=False, indent=2))
+        _print_json(capabilities, indent=2)
     else:
         # Human-readable
         print("=== VIZ Capabilities ===\n")
@@ -796,9 +1001,19 @@ def cmd_capabilities(args):
         print(f"Decorations ({len(decorations_list)}): {', '.join(decorations_list)}")
 
 
+class _JsonArgumentParser(argparse.ArgumentParser):
+    """参数错误也输出 JSON 的解析器 - Parser whose usage errors are JSON too"""
+
+    def error(self, message):
+        """用法提示写到 stderr，JSON 错误写到 stdout - Usage to stderr, JSON error to stdout"""
+        self.print_usage(sys.stderr)
+        print(f"{self.prog}: error: {message}", file=sys.stderr)
+        _error_exit(message)
+
+
 def build_parser():
     """构建 CLI 解析器 - Build CLI parser"""
-    parser = argparse.ArgumentParser(
+    parser = _JsonArgumentParser(
         prog="viz",
         description="VIZ - ASCII Art Visualization CLI. AI is the brain, VIZ is the paintbrush.",
     )
@@ -837,6 +1052,7 @@ def build_parser():
     gen.add_argument("--width", type=int, help="输出宽度 (120-3840, 默认 1080)")
     gen.add_argument("--height", type=int, help="输出高度 (120-3840, 默认 1080)")
     gen.add_argument("--output-dir", required=True, help="输出目录（必填）")
+    gen.add_argument("--input", help="输入 JSON 文件，或 - 表示一直等 stdin (默认自动检测 stdin)")
     gen.add_argument("--mp4", action="store_true", help="同时输出 MP4 (需要 FFmpeg)")
 
     # === convert ===
@@ -846,6 +1062,7 @@ def build_parser():
     conv.add_argument("--scale", type=float, help="缩放比例")
     conv.add_argument("--emotion", help="情绪 (bull, bear, neutral)")
     conv.add_argument("--output-dir", required=True, help="输出目录（必填）")
+    conv.add_argument("--input", help="叠加数据 JSON 文件，或 - 表示一直等 stdin (默认自动检测 stdin)")
 
     # === capabilities ===
     cap = subparsers.add_parser("capabilities", help="列出所有可用选项")
@@ -860,18 +1077,28 @@ def build_parser():
 
 
 def main(argv=None):
+    """CLI 入口 - CLI entry point; every failure prints a JSON error and exits 1"""
     parser = build_parser()
     args = parser.parse_args(argv)
+    commands = {
+        "generate": cmd_generate,
+        "convert": cmd_convert,
+        "capabilities": cmd_capabilities,
+    }
+    if args.command not in commands:
+        parser.print_help(sys.stderr)
+        _error_exit(f"No command given, valid: {sorted(commands)}")
 
-    if args.command == "generate":
-        cmd_generate(args)
-    elif args.command == "convert":
-        cmd_convert(args)
-    elif args.command == "capabilities":
-        cmd_capabilities(args)
-    else:
-        parser.print_help()
+    try:
+        commands[args.command](args)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # 读取方提前关闭了 stdout - The reader closed stdout early (e.g. `| head`)
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         sys.exit(1)
+    except Exception as e:
+        traceback.print_exc(file=sys.stderr)
+        _error_exit(f"{type(e).__name__}: {e}")
 
 
 if __name__ == "__main__":

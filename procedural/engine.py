@@ -47,6 +47,7 @@
 """
 
 import random
+import sys
 import time as _time
 
 from PIL import ImageEnhance, ImageFilter
@@ -56,7 +57,18 @@ from .renderer import buffer_to_image, upscale_image
 
 __all__ = [
     "Engine",
+    "frame_count",
 ]
+
+
+def _log(message):
+    """进度输出到 stderr，stdout 只留给 JSON - Progress goes to stderr, stdout carries only JSON"""
+    print(message, file=sys.stderr)
+
+
+def frame_count(duration, fps):
+    """时长和帧率换算成帧数，至少 1 帧 - Frames for a duration, at least one"""
+    return max(1, round(duration * fps))
 
 
 class Engine:
@@ -360,10 +372,10 @@ class Engine:
         if params is None:
             params = {}
 
-        total_frames = int(duration * fps)
+        total_frames = frame_count(duration, fps)
         frames = []
 
-        print(f"渲染 {total_frames} 帧 ({duration}s @ {fps}fps)...")
+        _log(f"渲染 {total_frames} 帧 ({duration}s @ {fps}fps)...")
         start_time = _time.time()
 
         for i in range(total_frames):
@@ -382,12 +394,12 @@ class Engine:
             if (i + 1) % 30 == 0 or (i + 1) == total_frames:
                 elapsed = _time.time() - start_time
                 rate = (i + 1) / elapsed if elapsed > 0 else 0
-                print(
+                _log(
                     f"  进度: {i + 1}/{total_frames} 帧 ({elapsed:.1f}s, {rate:.1f} fps)"
                 )
 
         elapsed = _time.time() - start_time
-        print(
+        _log(
             f"渲染完成: {total_frames} 帧, {elapsed:.1f}s ({total_frames / elapsed:.1f} fps)"
         )
 
@@ -417,7 +429,7 @@ class Engine:
 
         duration_ms = int(1000 / fps)
 
-        print(f"保存 GIF: {output_path} ({len(frames)} 帧, {fps}fps)")
+        _log(f"保存 GIF: {output_path} ({len(frames)} 帧, {fps}fps)")
 
         if len(frames) == 1:
             frames[0].save(output_path, "GIF", optimize=True)
@@ -431,7 +443,7 @@ class Engine:
                 optimize=True,
             )
 
-        print(f"GIF 保存完成: {output_path}")
+        _log(f"GIF 保存完成: {output_path}")
 
     @staticmethod
     def save_mp4(frames, output_path, fps=15):
@@ -470,7 +482,7 @@ class Engine:
                     ffmpeg_bin = p
                     break
         if not ffmpeg_bin:
-            print("FFmpeg 未安装，跳过 MP4 输出")
+            _log("FFmpeg 未安装，跳过 MP4 输出")
             return False
 
         # Use actual frame dimensions (may not be 1080x1080)
@@ -486,7 +498,7 @@ class Engine:
 
             Engine.save_gif(frames, gif_path, fps=fps)
 
-            print(f"转换 MP4: {output_path}")
+            _log(f"转换 MP4: {output_path}")
             subprocess.run(
                 [
                     ffmpeg_bin,
@@ -504,14 +516,14 @@ class Engine:
                 check=True,
                 capture_output=True,
             )
-            print(f"MP4 保存完成: {output_path}")
+            _log(f"MP4 保存完成: {output_path}")
             return True
 
         except FileNotFoundError:
-            print("FFmpeg 未安装，跳过 MP4 输出")
+            _log("FFmpeg 未安装，跳过 MP4 输出")
             return False
         except subprocess.CalledProcessError as e:
-            print(f"FFmpeg 转换失败: {e.stderr.decode() if e.stderr else str(e)}")
+            _log(f"FFmpeg 转换失败: {e.stderr.decode() if e.stderr else str(e)}")
             return False
         finally:
             if gif_path and os.path.exists(gif_path):

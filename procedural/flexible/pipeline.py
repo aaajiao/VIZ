@@ -55,7 +55,8 @@ from typing import Any, cast
 
 from PIL import Image
 
-from procedural.engine import Engine
+from lib.kaomoji import pick_kaomoji
+from procedural.engine import Engine, frame_count
 from procedural.effects import EFFECT_REGISTRY, get_effect
 from procedural.compositor import CompositeEffect, MaskedCompositeEffect, BlendMode
 from procedural.transforms import TransformedEffect, TRANSFORM_REGISTRY
@@ -174,7 +175,7 @@ class FlexiblePipeline:
 
         # === 4c. Apply user overrides ===
         if overrides:
-            self._apply_overrides(spec, overrides)
+            self._apply_overrides(spec, overrides, seed)
 
         # === 5. 构建效果 ===
         effect = self._build_effect(spec, visual_params, seed)
@@ -299,7 +300,7 @@ class FlexiblePipeline:
 
         # Apply user overrides
         if overrides:
-            self._apply_overrides(spec, overrides)
+            self._apply_overrides(spec, overrides, seed)
 
         effect = self._build_effect(spec, visual_params, seed)
         sprites = self._build_sprites(spec, visual_params, seed, title)
@@ -347,7 +348,7 @@ class FlexiblePipeline:
             render_params["_brightness_floor"] = spec.brightness_floor
 
         # 渲染每帧 (带参数漂移)
-        total_frames = int(duration * fps)
+        total_frames = frame_count(duration, fps)
         frames = []
 
         for i in range(total_frames):
@@ -421,14 +422,20 @@ class FlexiblePipeline:
 
     # === 内部方法 ===
 
-    def _apply_overrides(self, spec: SceneSpec, overrides: dict[str, Any]) -> None:
+    def _apply_overrides(
+        self, spec: SceneSpec, overrides: dict[str, Any], seed: int | None = None
+    ) -> None:
         """
         用户覆盖应用 - Apply user overrides to SceneSpec
 
         Supported keys: effect, layout, decoration, gradient, overlay,
         domain_transforms, postfx_chain, composition_mode, mask_type,
         mask_params, variant.
+
+        seed 是当前这张图的种子 (默认用管线种子) - seed is the image's own seed
         """
+        if seed is None:
+            seed = self.seed
         if overrides.get("effect"):
             spec.bg_effect = overrides["effect"]
         if overrides.get("layout"):
@@ -484,7 +491,7 @@ class FlexiblePipeline:
             variants = VARIANT_REGISTRY.get(spec.bg_effect, [])
             for v in variants:
                 if v["name"] == variant_name:
-                    rng = random.Random(self.seed)
+                    rng = random.Random(seed)
                     for key, val in v["params"].items():
                         if isinstance(val, tuple) and len(val) == 2:
                             lo, hi = val
@@ -502,7 +509,7 @@ class FlexiblePipeline:
 
             overlay_candidates = [e for e in EFFECT_REGISTRY if e != spec.bg_effect]
             if overlay_candidates:
-                rng2 = random.Random(self.seed + 999)
+                rng2 = random.Random(seed + 999)
                 spec.overlay_effect = rng2.choice(overlay_candidates)
                 spec.overlay_mix = 0.3
 
@@ -626,6 +633,8 @@ class FlexiblePipeline:
     ) -> list[Any]:
         """根据 SceneSpec 构建精灵列表"""
         rng = random.Random(seed)
+        # 选脸用独立的随机流，不影响布局抽样 - Faces draw from their own stream, so layout draws do not shift
+        face_rng = random.Random(f"{seed}:kaomoji")
         sprites = []
         w, h = self.output_size
 
@@ -689,6 +698,7 @@ class FlexiblePipeline:
                 outline_color=tuple(palette["outline"]),
                 scale=max(3, size // 25),
                 animations=sprite_anims,
+                art=pick_kaomoji(mood, face_rng),
             )
             sprites.append(sprite)
 
@@ -705,6 +715,7 @@ class FlexiblePipeline:
                 animations=[
                     {"type": "breathing", "amp": spec.breath_amp * 1.5, "speed": 1.5},
                 ],
+                art=pick_kaomoji(central_mood, face_rng),
             )
             sprites.append(sprite)
 

@@ -63,7 +63,7 @@ class SlimeDishEffect(BaseEffect):
     def _init_state(self, ctx: Context) -> None:
         """初始化轨迹地图和代理 - Initialize trail map and agents"""
         w, h = ctx.width, ctx.height
-        agent_count = ctx.params.get("agent_count", 2000)
+        agent_count = max(0, int(ctx.params.get("agent_count", 2000)))
         rng = ctx.rng
 
         # Empty trail map

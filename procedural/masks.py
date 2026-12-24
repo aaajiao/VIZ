@@ -152,7 +152,7 @@ class NoiseMask:
 
     def pre(self, ctx, buffer):
         scale = ctx.params.get("mask_noise_scale", 0.05)
-        octaves = ctx.params.get("mask_noise_octaves", 3)
+        octaves = max(1, int(ctx.params.get("mask_noise_octaves", 3)))
         threshold = ctx.params.get("mask_threshold", 0.5)
         softness = ctx.params.get("mask_softness", 0.15)
         seed_offset = ctx.params.get("mask_seed_offset", 777)

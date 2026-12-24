@@ -411,6 +411,7 @@ class KaomojiSprite(Sprite):
     附加属性:
         mood: 情绪类型 ('bull', 'bear', 'neutral', 'euphoria', 'panic' 等)
         outline_color: 轮廓颜色 (十六进制或 RGB 元组)
+        art: 选定的颜文字，每一帧都画同一个 (默认首次渲染时按 mood 随机选)
 
     示例::
 
@@ -433,6 +434,7 @@ class KaomojiSprite(Sprite):
         rotation=0.0,
         visible=True,
         animations=None,
+        art=None,
     ):
         super().__init__(
             x=x,
@@ -445,6 +447,7 @@ class KaomojiSprite(Sprite):
         )
         self.mood = mood
         self.outline_color = outline_color
+        self.art = art
 
     def render(self, image, time=0.0):
         """
@@ -484,7 +487,11 @@ class KaomojiSprite(Sprite):
 
         # === 尝试使用 lib.kaomoji ===
         try:
-            from lib.kaomoji import draw_kaomoji
+            from lib.kaomoji import draw_kaomoji, pick_kaomoji
+
+            # 只选一次，否则动画每帧换脸 - Pick once, or animations change face every frame
+            if self.art is None:
+                self.art = pick_kaomoji(self.mood)
 
             draw = ImageDraw.Draw(image)
             draw_kaomoji(
@@ -495,6 +502,7 @@ class KaomojiSprite(Sprite):
                 final_color,
                 outline_rgb,
                 size=effective_scale,
+                art=self.art,
             )
         except ImportError:
             # 回退: 使用简单文字绘制

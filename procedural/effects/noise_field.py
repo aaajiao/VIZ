@@ -121,8 +121,8 @@ class NoiseFieldEffect(BaseEffect):
                 - turbulence: 是否湍流模式
         """
         # 提取参数
-        scale = ctx.params.get("scale", 0.05)
-        octaves = ctx.params.get("octaves", 4)
+        scale = ctx.params.get("scale", 0.05) or 0.05  # 0 会除零 - 0 would divide by zero
+        octaves = max(1, int(ctx.params.get("octaves", 4)))
         lacunarity = ctx.params.get("lacunarity", 2.0)
         gain = ctx.params.get("gain", 0.5)
         animate = ctx.params.get("animate", True)

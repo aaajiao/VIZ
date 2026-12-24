@@ -55,7 +55,7 @@ class DynaEffect(BaseEffect):
 
     def _init_state(self, ctx: Context) -> None:
         """初始化吸引子 - Initialize attractors"""
-        attractor_count = ctx.params.get("attractor_count", 4)
+        attractor_count = max(1, int(ctx.params.get("attractor_count", 4)))
         rng = ctx.rng
         w, h = ctx.width, ctx.height
 

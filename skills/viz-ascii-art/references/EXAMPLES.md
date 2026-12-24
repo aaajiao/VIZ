@@ -399,7 +399,11 @@ Lock the exact output with seed:
 }
 ```
 
-Same seed + same input = identical output every time.
+Same version + same seed + same input = byte-identical output. Images with a headline, metrics or body also draw the current time unless you pass `timestamp`, so to reproduce one exactly, replay the `.json` saved next to it:
+
+```bash
+viz generate --input ./runs/out/viz_20260203_120000_s42.json --output-dir ./runs/replay
+```
 
 ---
 

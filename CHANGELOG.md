@@ -4,6 +4,22 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- Same input and seed now give byte-identical PNG and GIF files. Kaomoji faces were picked from an unseeded global random source at render time, so every run differed and faces changed on every GIF frame. Existing seeds keep their layout but show different faces.
+- stdin JSON is no longer dropped when it takes more than 0.1 s to arrive. `generate` and `convert` wait up to 3 s for the first byte and then read to the end; if an open pipe stays silent, the output says so in `warnings`.
+- stdout holds exactly one JSON object for `--video` and `--mp4` too. Progress messages moved to stderr.
+- Every failure prints `{"status":"error"}` and exits 1, including usage errors (previously exit 2 with no JSON), unexpected exceptions, an unusable `--output-dir`, and input that is not a JSON object.
+- Fields of the wrong type are converted or dropped with a warning instead of crashing. `transforms`, `postfx` and `mask` accept the documented `"name:key=value"` strings in JSON.
+- The `brutal` style no longer fails on some seeds because of a gradient name that did not exist.
+- Sizes under 160 px no longer crash on some seeds, clips too short for one frame render a single frame, and zero or fractional effect, transform and post-FX parameters no longer raise.
+- The `.json` saved next to an image replays exactly that image: it records the drawn timestamp and the VIZ version, and each variant resolves its style from its own seed.
+- Runs that finish in the same second get `-2`, `-3` suffixes instead of overwriting each other.
+
+### Added
+
+- `--input FILE` reads the input JSON from a file, and `--input -` waits for stdin without a time limit.
+
 ### Changed
 
 - Adopt Python 3.15 as the minimum supported version, with CPython 3.15.2 as the development and CI baseline and Pillow 13 as the runtime dependency baseline.

@@ -145,6 +145,12 @@ Emotion drives all visual choices. `vocabulary` overrides specific visual assets
 {"status": "ok", "results": [{"path": "/tmp/viz_out/viz_20260203_120000_s42.png", "seed": 42, "format": "png"}], "emotion": "euphoria", "resolution": [1080, 1080]}
 ```
 
+A `.json` with the same name is saved next to each image. Replay it to get the same bytes back:
+
+```bash
+viz generate --input /tmp/viz_out/viz_20260203_120000_s42.json --output-dir ./replay
+```
+
 ## Director Mode
 
 Grammar auto-selects everything from emotion. Override any dimension for precise control:
