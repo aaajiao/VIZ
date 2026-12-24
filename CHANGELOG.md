@@ -8,9 +8,9 @@ All notable changes to this project are documented here.
 
 - Same input and seed now give byte-identical PNG and GIF files. Kaomoji faces were picked from an unseeded global random source at render time, so every run differed and faces changed on every GIF frame. Existing seeds keep their layout but show different faces.
 - stdin JSON is no longer dropped when it takes more than 0.1 s to arrive. `generate` and `convert` wait up to 3 s for the first byte and then read to the end; if an open pipe stays silent, the output says so in `warnings`.
-- stdout holds exactly one JSON object for `--video` and `--mp4` too. Progress messages moved to stderr.
+- stdout holds exactly one JSON object for `--video` and `--mp4` too. Progress messages moved to stderr. FFmpeg no longer reads the caller's stdin.
 - Every failure prints `{"status":"error"}` and exits 1, including usage errors (previously exit 2 with no JSON), unexpected exceptions, an unusable `--output-dir`, and input that is not a JSON object.
-- Fields of the wrong type are converted or dropped with a warning instead of crashing. `transforms`, `postfx` and `mask` accept the documented `"name:key=value"` strings in JSON.
+- Top-level fields of the wrong type are converted or dropped with a warning instead of crashing; `video` and `mp4` accept only `true` or `false`. `convert` names the input fields it does not draw. `transforms`, `postfx` and `mask` accept the documented `"name:key=value"` strings in JSON.
 - Mask parameters work as documented (`radial:center_x=0.5,radius=0.3`); before, only names with a `mask_` prefix had any effect. Unknown transform and mask parameters are reported as errors.
 - The `brutal` style no longer fails on some seeds because of a gradient name that did not exist.
 - Sizes under 160 px no longer crash on some seeds, clips too short for one frame render a single frame, and zero or fractional effect, transform and post-FX parameters no longer raise.

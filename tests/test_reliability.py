@@ -6,6 +6,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -17,6 +18,7 @@ from lib.kaomoji import pick_kaomoji
 from procedural.effects import EFFECT_REGISTRY, get_effect
 from procedural.engine import Engine, frame_count
 from procedural.flexible import FlexiblePipeline
+from procedural.flexible.modulator import modulate_visual_params
 from procedural.layers import KaomojiSprite
 from procedural.masks import MASK_PARAMS, MASK_REGISTRY
 from procedural.palette import ASCII_GRADIENTS
@@ -103,6 +105,10 @@ class TestReproducible:
         sprite = KaomojiSprite("joy", x=20, y=20, scale=3)
         assert len({frame(sprite, t / 5) for t in range(8)}) == 1
 
+    def test_animated_mask_params_stay_as_given(self):
+        given = {"mask_invert": False, "mask_softness": 0, "mask_radius": 0.3}
+        assert modulate_visual_params(given, t=1.0) == given
+
     def test_faces_vary_with_the_seed(self):
         def faces(seed):
             pipe = FlexiblePipeline(seed=seed, internal_size=(40, 40), output_size=(160, 160))
@@ -155,6 +161,41 @@ class TestOutputNames:
         paths = {json.loads(p.communicate(timeout=60)[0])["results"][0]["path"] for p in procs}
         assert len(paths) == 3
         assert all(os.path.getsize(p) > 0 for p in paths)
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+    def test_killed_run_leaves_no_empty_json(self, tmp_path):
+        proc = subprocess.Popen(
+            [sys.executable, "viz.py", "generate", *_SMALL, "--seed", "4"]
+            + ["--video", "--duration", "30", "--fps", "60", "--output-dir", str(tmp_path)],
+            cwd=_ROOT,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            deadline = time.monotonic() + 30
+            while not list(tmp_path.glob("*.json")) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.5)
+        finally:
+            proc.kill()
+            proc.wait(timeout=30)
+        (record,) = tmp_path.glob("*.json")
+        assert json.loads(record.read_text(encoding="utf-8"))["seed"] == 4
+
+    def test_interrupted_run_leaves_no_files(self, tmp_path, monkeypatch):
+        def interrupted(self, output_path, **kwargs):
+            with open(output_path, "wb") as f:
+                f.write(b"GIF89a")
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(FlexiblePipeline, "generate_video", interrupted)
+        source = tmp_path / "in.json"
+        source.write_text("{}")
+        out = tmp_path / "out"
+        with pytest.raises(KeyboardInterrupt):
+            viz_cli.main(["generate", "--input", str(source), "--video", "--output-dir", str(out)])
+        assert os.listdir(out) == []
 
     def test_failed_render_leaves_no_files(self, tmp_path):
         payload = {"seed": 1, "effect": "wave", "params": {"wave_count": "many"}}
@@ -213,6 +254,24 @@ class TestInput:
         assert viz_cli._load_input(None, []) == {"seed": 9}
         timer.join()
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="no non-blocking pipes")
+    def test_non_blocking_pipe_is_read_to_the_end(self, monkeypatch):
+        import threading
+
+        write_fd = self._with_pipe(monkeypatch, lambda fd: os.write(fd, b'{"seed":'))
+        os.set_blocking(sys.stdin.fileno(), False)
+
+        def finish():
+            os.write(write_fd, b" 9}")
+            os.close(write_fd)
+
+        timer = threading.Timer(0.3, finish)
+        timer.start()
+        warnings = []
+        assert viz_cli._load_input(None, warnings) == {"seed": 9}
+        assert warnings == []
+        timer.join()
+
     def test_input_file_with_bom(self, tmp_path):
         path = tmp_path / "in.json"
         path.write_bytes(b'\xef\xbb\xbf{"emotion": "calm", "seed": 4}')
@@ -228,10 +287,10 @@ class TestInput:
         assert result.returncode == 1
         assert "empty" in json.loads(result.stdout)["message"]
 
-    def test_missing_input_file_is_an_error(self, tmp_path):
-        result = run_cli(
-            ["generate", "--input", str(tmp_path / "nope.json"), "--output-dir", str(tmp_path)]
-        )
+    @pytest.mark.parametrize("name", ["nope.json", None])
+    def test_missing_input_file_is_an_error(self, tmp_path, name):
+        source = str(tmp_path / name) if name else ""
+        result = run_cli(["generate", "--input", source, "--output-dir", str(tmp_path)])
         assert result.returncode == 1
         assert "--input" in json.loads(result.stdout)["message"]
 
@@ -245,6 +304,26 @@ class TestStdoutIsJson:
         assert result.returncode == 0
         assert json.loads(result.stdout)["results"][0]["format"] == "gif"
         assert "GIF" in result.stderr
+
+    @pytest.mark.parametrize("closed", ["stdout", "stderr"])
+    def test_closed_stream(self, tmp_path, capfd, monkeypatch, closed):
+        args = ["generate", "--seed", "2", *_SMALL, "--output-dir", str(tmp_path)]
+        source = tmp_path / "in.json"
+        source.write_text("{}")
+        monkeypatch.setattr(sys, closed, None)
+        viz_cli.main([*args, "--input", str(source)])
+        out = capfd.readouterr().out
+        if closed == "stderr":
+            assert json.loads(out)["status"] == "ok"
+        assert len(list(tmp_path.glob("*.png"))) == 1
+
+    @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg not installed")
+    def test_mp4_leaves_the_callers_stdin_alone(self, tmp_path):
+        source = tmp_path / "in.json"
+        source.write_text("{}")
+        args = ["--input", str(source), "--mp4", "--duration", "0.2", "--fps", "5", *_SMALL]
+        output = generate(tmp_path / "o", *args, stdin="q\n" * 400)
+        assert "mp4_path" in output["results"][0]
 
     @pytest.mark.parametrize(
         "raw",
@@ -291,6 +370,7 @@ class TestStdoutIsJson:
             ({"palette": [["a", "b", "c"], [1, 2, 3]]}, True),
             ({"palette": [5, [1, 2, 3], [4, 5, 6]]}, True),
             ({"overlay": "wave", "params": 3}, True),
+            ({"video": "false", "mp4": "false"}, True),
             ({"headline": "a", "vocabulary": {"particles": [1], "ambient_words": []}}, True),
             ({"transforms": ["kaleidoscope:segments=0"], "postfx": "scanlines:spacing=0"}, False),
             ({"composition": "radial_masked", "mask": "radial:radius=0.4,invert=true"}, False),
@@ -326,6 +406,14 @@ class TestStdoutIsJson:
         result = run_cli(["convert", str(source), "--output-dir", str(tmp_path / "o")], raw)
         assert result.returncode == code
         assert json.loads(result.stdout)["status"] == ("error" if code else "ok")
+
+    def test_convert_names_only_the_fields_it_ignores(self, tmp_path):
+        source = tmp_path / "in.png"
+        Image.new("RGB", (300, 300), (200, 80, 40)).save(source)
+        raw = '{"headline": "x", "headlin": "y", "width": 5}'
+        result = run_cli(["convert", str(source), "--output-dir", str(tmp_path / "o")], raw)
+        warnings = json.loads(result.stdout)["warnings"]
+        assert len(warnings) == 1 and "['headlin', 'width']" in warnings[0]
 
 
 class TestValidInputNeverCrashes:

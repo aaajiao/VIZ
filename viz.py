@@ -128,7 +128,15 @@ def _read_stdin(wait):
 
     def pump():
         try:
-            while chunk := os.read(fd, 65536):
+            while True:
+                try:
+                    chunk = os.read(fd, 65536)
+                except BlockingIOError:
+                    # 非阻塞管道暂时没有数据 - Nothing yet on a non-blocking pipe
+                    time.sleep(0.02)
+                    continue
+                if not chunk:
+                    break
                 chunks.append(chunk)
                 first.set()
         except OSError as e:
@@ -144,6 +152,8 @@ def _read_stdin(wait):
             "pass --input - to wait for it"
         )
     reader.join()
+    if failures and chunks:
+        _error_exit(f"Cannot read stdin to the end: {failures[0]}")
     if failures:
         return b"", f"stdin ignored: {failures[0]}"
     return b"".join(chunks), None
@@ -160,7 +170,7 @@ def _load_input(source, warnings):
     Returns:
         dict: 没有输入时为空
     """
-    if source and source != "-":
+    if source is not None and source != "-":
         label = f"JSON in {source}"
         try:
             with open(source, "rb") as f:
@@ -743,8 +753,17 @@ def cmd_generate(args):
             ".json",
             (".png", ".gif", ".mp4"),
         )
-        input_json_path = output_base + ".json"
         output_path = output_base + (".gif" if is_video else ".png")
+
+        # 记录足以单独重放这张图的参数。渲染前就写好，中途被杀掉也不会留下空文件
+        # Record what it takes to replay this one image. Written before rendering,
+        # so a killed run does not leave an empty file behind.
+        record = {k: v for k, v in content_data.items() if k != "variants"}
+        record["seed"] = variant_seed
+        if has_data:
+            record["timestamp"] = content["timestamp"]
+        record["viz_version"] = __version__
+        _save_input_json(output_base + ".json", record, content_warnings)
 
         render_args: dict[str, Any] = {
             "text": body_text,
@@ -778,18 +797,12 @@ def cmd_generate(args):
             else:
                 pipe.generate(**render_args)
         except BaseException:
-            os.remove(input_json_path)
+            for ext in (".json", ".png", ".gif", ".mp4"):
+                if os.path.exists(output_base + ext):
+                    os.remove(output_base + ext)
             raise
 
         results.append(result_entry)
-
-        # 记录足以单独重放这张图的参数 - Record what it takes to replay this one image
-        record = {k: v for k, v in content_data.items() if k != "variants"}
-        record["seed"] = variant_seed
-        if has_data:
-            record["timestamp"] = content["timestamp"]
-        record["viz_version"] = __version__
-        _save_input_json(input_json_path, record, content_warnings)
 
     # === 6. Output JSON ===
     output = {
@@ -859,13 +872,13 @@ def cmd_convert(args):
     warnings: list[str] = []
     overlay_input = _load_input(args.input, warnings)
     if overlay_input:
-        content = make_content(overlay_input)
+        fields = ("headline", "metrics", "timestamp")
+        unused = sorted(set(overlay_input) - set(fields))
+        if unused:
+            warnings.append(f"input fields ignored: {unused}, convert draws {list(fields)}")
+        content = make_content({k: overlay_input[k] for k in fields if k in overlay_input})
         warnings.extend(content["_warnings"])
-        overlay_data = {
-            k: content[k]
-            for k in ("headline", "metrics", "timestamp")
-            if overlay_input.get(k)
-        }
+        overlay_data = {k: content[k] for k in fields if overlay_input.get(k)}
         ascii_image = add_market_overlay(ascii_image, overlay_data)
 
     # Save
@@ -1103,6 +1116,14 @@ def build_parser():
 
 def main(argv=None):
     """CLI 入口 - CLI entry point; every failure prints a JSON error and exits 1"""
+    # 流被调用方关闭时是 None：print() 会把进度写进 stdout，flush() 会报错
+    # A stream the caller closed is None: print() would then send progress to
+    # stdout, and flush() would raise
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
     parser = build_parser()
     args = parser.parse_args(argv)
     commands = {

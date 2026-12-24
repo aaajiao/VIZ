@@ -92,6 +92,15 @@ def _clean_vocabulary(vocabulary, warnings):
     return cleaned
 
 
+def _clean_flag(data, field, warnings):
+    """清理开关 - Accept only real booleans, because the string "false" is truthy"""
+    raw = data.get(field)
+    if raw is None or isinstance(raw, bool):
+        return bool(raw)
+    warnings.append(f"{field} ignored: expected true or false, got {raw!r}")
+    return False
+
+
 def _clean_number(data, field, default, low, high, cast, warnings):
     """清理数值参数 - Convert a numeric param and clamp it to a safe range"""
     raw = data.get(field)
@@ -197,8 +206,8 @@ def make_content(data=None):
         "decoration": data.get("decoration", None),
         "gradient": data.get("gradient", None),
         "overlay": overlay,
-        "video": data.get("video", False),
-        "mp4": data.get("mp4", False),
+        "video": _clean_flag(data, "video", warnings),
+        "mp4": _clean_flag(data, "mp4", warnings),
         "duration": duration,
         "fps": fps,
         "variants": variants,

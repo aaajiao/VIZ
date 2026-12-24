@@ -515,6 +515,9 @@ class Engine:
                 ],
                 check=True,
                 capture_output=True,
+                # FFmpeg 会把 stdin 当按键读，吃掉调用方的输入
+                # FFmpeg reads stdin as keystrokes and would eat the caller's input
+                stdin=subprocess.DEVNULL,
             )
             _log(f"MP4 保存完成: {output_path}")
             return True
