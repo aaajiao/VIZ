@@ -1,9 +1,11 @@
 """test 输出可靠性 - reproducible bytes, input handling, JSON errors, small canvases"""
 
 import importlib.util
+import inspect
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -16,7 +18,7 @@ from procedural.effects import EFFECT_REGISTRY, get_effect
 from procedural.engine import Engine, frame_count
 from procedural.flexible import FlexiblePipeline
 from procedural.layers import KaomojiSprite
-from procedural.masks import MASK_REGISTRY
+from procedural.masks import MASK_PARAMS, MASK_REGISTRY
 from procedural.palette import ASCII_GRADIENTS
 from procedural.style_presets import STYLE_PRESETS
 
@@ -217,6 +219,15 @@ class TestInput:
         output = generate(tmp_path / "out", "--input", str(path), *_SMALL)
         assert output["emotion"] == "calm"
 
+    @pytest.mark.parametrize("source", ["file", "-"])
+    def test_empty_explicit_input_is_an_error(self, tmp_path, source):
+        if source == "file":
+            source = str(tmp_path / "empty.json")
+            open(source, "w").close()
+        result = run_cli(["generate", "--input", source, "--output-dir", str(tmp_path / "o")])
+        assert result.returncode == 1
+        assert "empty" in json.loads(result.stdout)["message"]
+
     def test_missing_input_file_is_an_error(self, tmp_path):
         result = run_cli(
             ["generate", "--input", str(tmp_path / "nope.json"), "--output-dir", str(tmp_path)]
@@ -253,6 +264,8 @@ class TestStdoutIsJson:
             '{"postfx": 7}',
             '{"mask": [1]}',
             '{"mask": ":radius=1"}',
+            '{"mask": "radial:raduis=1"}',
+            '{"mask": {"type": "radial", "radius": "big"}}',
         ],
     )
     def test_invalid_input_is_a_json_error(self, tmp_path, raw):
@@ -280,7 +293,7 @@ class TestStdoutIsJson:
             ({"overlay": "wave", "params": 3}, True),
             ({"headline": "a", "vocabulary": {"particles": [1], "ambient_words": []}}, True),
             ({"transforms": ["kaleidoscope:segments=0"], "postfx": "scanlines:spacing=0"}, False),
-            ({"composition": "radial_masked", "mask": "radial:mask_radius=0.4"}, False),
+            ({"composition": "radial_masked", "mask": "radial:radius=0.4,invert=true"}, False),
         ],
         ids=lambda v: None if isinstance(v, bool) else ",".join(v),
     )
@@ -368,6 +381,26 @@ class TestValidInputNeverCrashes:
         engine = Engine(internal_size=(24, 24), output_size=(120, 120))
         for value in (0, -1, 0.3, 2.5):
             engine.render_frame(get_effect(effect), params={param: value}, seed=5)
+
+    @pytest.mark.parametrize("param", ["num_hidden", "layer_size"])
+    def test_cppn_sizes_accept_zero_and_fractions(self, param):
+        pipe = FlexiblePipeline(seed=1, internal_size=(24, 24), output_size=(120, 120))
+        for value in (0, 2.5):
+            pipe.generate(seed=1, overrides={"effect": "cppn", "params": {param: value}})
+
+    def test_mask_param_lists_match_what_masks_read(self):
+        for name, cls in MASK_REGISTRY.items():
+            read = re.findall(r'params\.get\("mask_(\w+)"', inspect.getsource(cls))
+            assert sorted(read) == sorted(MASK_PARAMS[name])
+
+    def test_documented_mask_string_changes_the_image(self, tmp_path):
+        def render(mask):
+            args = ["--seed", "3", "--composition", "radial_masked", "--mask", mask, *_SMALL]
+            return read_bytes(generate(tmp_path, *args)["results"][0]["path"])
+
+        assert render("radial:center_x=0.5,radius=0.1") != render(
+            "radial:center_x=0.5,radius=0.45"
+        )
 
     def test_postfx_and_mask_params_accept_zero_and_fractions(self):
         engine = Engine(internal_size=(24, 24), output_size=(120, 120))

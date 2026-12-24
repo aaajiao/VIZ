@@ -11,6 +11,7 @@ All notable changes to this project are documented here.
 - stdout holds exactly one JSON object for `--video` and `--mp4` too. Progress messages moved to stderr.
 - Every failure prints `{"status":"error"}` and exits 1, including usage errors (previously exit 2 with no JSON), unexpected exceptions, an unusable `--output-dir`, and input that is not a JSON object.
 - Fields of the wrong type are converted or dropped with a warning instead of crashing. `transforms`, `postfx` and `mask` accept the documented `"name:key=value"` strings in JSON.
+- Mask parameters work as documented (`radial:center_x=0.5,radius=0.3`); before, only names with a `mask_` prefix had any effect. Unknown transform and mask parameters are reported as errors.
 - The `brutal` style no longer fails on some seeds because of a gradient name that did not exist.
 - Sizes under 160 px no longer crash on some seeds, clips too short for one frame render a single frame, and zero or fractional effect, transform and post-FX parameters no longer raise.
 - The `.json` saved next to an image replays exactly that image: it records the drawn timestamp and the VIZ version, and each variant resolves its style from its own seed.

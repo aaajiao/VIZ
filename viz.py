@@ -176,6 +176,8 @@ def _load_input(source, warnings):
             warnings.append(problem)
 
     if not raw.strip():
+        if source:
+            _error_exit(f"Invalid {label}: it is empty")
         return {}
     try:
         data = json.loads(raw)
@@ -244,6 +246,9 @@ def _parse_compound_arg(arg_str):
     for pair in rest.split(","):
         if "=" in pair:
             k, v = pair.split("=", 1)
+            if v.lower() in ("true", "false"):
+                result[k.strip()] = v.lower() == "true"
+                continue
             try:
                 v = int(v)
             except ValueError:
@@ -409,12 +414,26 @@ def _validate_overrides(overrides):
             )
 
     if "mask_type" in overrides:
-        from procedural.masks import MASK_REGISTRY
+        from procedural.masks import MASK_PARAMS, MASK_REGISTRY
 
         if overrides["mask_type"] not in MASK_REGISTRY:
             errors.append(
                 f"Unknown mask '{overrides['mask_type']}', valid: {sorted(MASK_REGISTRY.keys())}"
             )
+        else:
+            mask_type = overrides["mask_type"]
+            accepted = MASK_PARAMS[mask_type]
+            for key, val in overrides.get("mask_params", {}).items():
+                name = key.removeprefix("mask_")
+                if name not in accepted:
+                    errors.append(
+                        f"Unknown parameter '{name}' for mask '{mask_type}', valid: {list(accepted)}"
+                    )
+                elif name == "sdf_shape":
+                    if not isinstance(val, str):
+                        errors.append(f"mask {mask_type}.{name} must be a string, got {val!r}")
+                elif not _is_number(val):
+                    errors.append(f"mask {mask_type}.{name} must be a number, got {val!r}")
 
     if "style" in overrides:
         from procedural.style_presets import VALID_STYLES
@@ -664,7 +683,13 @@ def cmd_generate(args):
         mask_data = content["mask"]
         if isinstance(mask_data, dict):
             overrides["mask_type"] = mask_data.get("type", "radial")
-            mask_params = {k: v for k, v in mask_data.items() if k != "type"}
+            # 遮罩读取带 mask_ 前缀的参数，这里允许省略前缀
+            # Masks read params with a mask_ prefix, which may be left out here
+            mask_params = {
+                k if k.startswith("mask_") else f"mask_{k}": v
+                for k, v in mask_data.items()
+                if k != "type"
+            }
             if mask_params:
                 overrides["mask_params"] = mask_params
         else:
