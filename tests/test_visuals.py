@@ -189,8 +189,12 @@ class TestFaces:
 
     def test_faces_do_not_cover_the_central_one(self):
         checked = 0
-        for seed in range(30):
-            faces = [s for s in sprites("calm", seed, layout="spiral") if isinstance(s, KaomojiSprite)]
+        # 后几个的中心脸很宽，左右放不下小脸 - The last ones have a wide face with no room beside it
+        wide = [("volatile", 32), ("contempt", 42), ("euphoria", 46), ("bull", 74)]
+        spiral = [("calm", seed) for seed in range(30)]
+        for emotion, seed in spiral + wide:
+            layout = {"layout": "spiral"} if emotion == "calm" else {}
+            faces = [s for s in sprites(emotion, seed, **layout) if isinstance(s, KaomojiSprite)]
             if (faces[-1].x, faces[-1].y) != (540, 540):
                 continue  # 没有中心脸 - No central face
             checked += 1
@@ -200,7 +204,7 @@ class TestFaces:
                     box[2] <= center[0] or center[2] <= box[0]
                     or box[3] <= center[1] or center[3] <= box[1]
                 )
-        assert checked
+        assert checked > len(wide)
 
     def test_position_is_the_centre(self):
         box = ink(KaomojiSprite("joy", x=300, y=200, scale=4, art="(^_^)"), (600, 400))
