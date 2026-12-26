@@ -172,7 +172,7 @@ Combinatorial space: 86 variants of 17 effects x 9 transforms x 7 postfx x 6 mas
 }
 ```
 
-Without `emotion` or `vad`, the emotion is read from `headline` and `body`, in English or Chinese. `vocabulary` overrides specific visual assets, such as particles, kaomoji moods and decoration chars. All fields are explained in [docs/ai-integration.md](https://github.com/aaajiao/VIZ/blob/main/docs/ai-integration.md) (Chinese); [SKILL.md](https://github.com/aaajiao/VIZ/blob/main/skills/viz-ascii-art/SKILL.md) has the main ones in English.
+Without `emotion` or `vad`, the emotion is read from `headline` and `body`, in English or Chinese. `vocabulary` overrides specific visual assets, such as particles, kaomoji moods and decoration chars. The fields are explained in [docs/ai-integration.md](https://github.com/aaajiao/VIZ/blob/main/docs/ai-integration.md) (Chinese); [SKILL.md](https://github.com/aaajiao/VIZ/blob/main/skills/viz-ascii-art/SKILL.md) has the main ones in English.
 
 ## Output
 
