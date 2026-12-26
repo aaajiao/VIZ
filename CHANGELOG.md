@@ -4,6 +4,26 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.10.1 - 2026-12-26
+
+The API reports more mistakes, and its docs and the agent skill were checked line by line against the code. Pictures from `generate` do not change.
+
+### Added
+
+- `viz capabilities` describes the input fields and options of `convert` (`input_schema_convert`, `options_convert`) and the error output, and `input_schema` states defaults, ranges and length limits. `--format text` lists styles, gradients, transforms, post-FX, masks, composition modes, blend modes and convert charsets too.
+- The skill explains how to install VIZ, how to use `convert`, and which defaults and limits apply.
+
+### Changed
+
+- An animated transform parameter with an unknown `mode` or key is an error. A misspelt mode used to run as `oscillate`.
+- A fraction given for a whole number (`seed`, `fps`, `width`, `height`, `variants`, `char_size`) and palette values that are not whole numbers from 0 to 255 are listed in `warnings`. They were changed silently.
+
+### Fixed
+
+- `convert` no longer draws an empty dark bar when the input JSON has no text for it.
+- `EmotionVector.slerp()` moves the strength evenly from one emotion to the other, and an emotion interpolated with itself stays the same.
+- Docs: examples that failed as written, wrong units, formulas and parameter meanings, and the settings of `FlexiblePipeline` and `Engine`.
+
 ## 0.10.0 - 2026-12-26
 
 Backgrounds can be drawn with readable characters, and quiet emotions can be seen. Seeds from 0.9.1 keep their scene, but dark ones are brighter.

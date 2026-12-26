@@ -5,7 +5,7 @@
 
 用法::
 
-    from viz.procedural.core.vec import Vec2, length, normalize, rotate, dot
+    from procedural.core.vec import Vec2, length, normalize, rotate, dot
 
     v = Vec2(3, 4)
     print(length(v))       # 5.0

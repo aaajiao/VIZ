@@ -5,7 +5,7 @@ ASCII 梯度和颜色映射 - ASCII gradients and color mapping
 
 用法::
 
-    from viz.procedural.palette import char_at_value, value_to_color
+    from procedural.palette import char_at_value, value_to_color
 
     # 获取 ASCII 字符
     char = char_at_value(0.5, 'classic')  # 返回中等密度字符
@@ -67,7 +67,7 @@ def char_at_value(value, gradient_name="default"):
     示例::
 
         char_at_value(0.0, 'classic')   # ' ' (最稀疏)
-        char_at_value(0.5, 'classic')   # '*' (中等)
+        char_at_value(0.5, 'classic')   # '=' (中等)
         char_at_value(1.0, 'classic')   # '@' (最密集)
     """
     # 获取梯度字符串

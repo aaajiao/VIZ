@@ -7,8 +7,9 @@ Kaomoji Selection Module
 选取顺序::
 
     1. 精确匹配: mood 在 KAOMOJI_SINGLE 中有直接 key → 单行颜文字
-    2. 多行匹配: mood 在 KAOMOJI_MULTILINE 中有直接 key → 多行颜文字
-    3. 父类兜底: 通过 MOOD_CATEGORIES 解析到 bull/bear/neutral
+    2. 父类兜底: 通过 MOOD_CATEGORIES 解析到 bull/bear/neutral
+
+KAOMOJI_MULTILINE 里的每种情绪都有单行颜文字，所以多行版本不会被自动选中。
 """
 
 import random
@@ -26,7 +27,7 @@ def pick_kaomoji(mood, rng=None):
 
     选择策略:
         - 优先从 KAOMOJI_SINGLE 精确匹配 mood（品种最丰富）
-        - 如果 mood 不在 KAOMOJI_SINGLE 中，尝试 KAOMOJI_MULTILINE
+        - 如果 mood 不在 KAOMOJI_SINGLE 中，尝试 KAOMOJI_MULTILINE（目前没有这样的 mood）
         - 最终 fallback 到父类
 
     参数:

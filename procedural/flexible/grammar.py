@@ -13,7 +13,7 @@
 
 文法产生的变化维度::
 
-    1. 背景效果选择 (6 种 + CPPN)
+    1. 背景效果选择 (17 种)
     2. 叠加效果选择 (可选第二层)
     3. 混合模式 (4 种)
     4. 布局算法 (scatter/grid/spiral/force/preset)
@@ -22,16 +22,14 @@
     7. 动画组合
     8. 后处理管线
 
-理论上限: 7 × 7 × 4 × 5 × 5 × 3 × 8 × 4 = 235,200 种离散组合
-加上连续参数变化 → 无限
-
 用法::
 
     from procedural.flexible.grammar import VisualGrammar
 
     grammar = VisualGrammar(seed=42)
     spec = grammar.generate(energy=0.7, warmth=0.3)
-    # spec 是一个完整的渲染规格，可直接传给 FlexiblePipeline
+    # spec 描述一张图的所有组成部分。FlexiblePipeline 自己生成它，不接受外部的 spec；
+    # 要控制画面，用 generate(overrides=...)
 """
 
 from __future__ import annotations

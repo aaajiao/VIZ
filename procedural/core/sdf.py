@@ -8,8 +8,8 @@ SDF 是程序化图形的核心技术：每个函数返回点到形状的最短�
 
 用法::
 
-    from viz.procedural.core.vec import Vec2
-    from viz.procedural.core.sdf import sd_circle, sd_box, op_smooth_union
+    from procedural.core.vec import Vec2
+    from procedural.core.sdf import sd_circle, sd_box, op_smooth_union
 
     # 基本形状
     d1 = sd_circle(Vec2(0.5, 0.5), Vec2(0, 0), 1.0)  # 圆

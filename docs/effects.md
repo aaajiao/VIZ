@@ -144,7 +144,7 @@ SDF（有符号距离场）几何体 — 多个圆、方块、圆环或十字的
 **三种模式：**
 1. **单层噪声** (`octaves=1`)：`noise(nx, ny)` — 平滑斑块
 2. **FBM 模式**：多层叠加，频率递增、振幅递减 — 分形细节
-3. **湍流模式** (`turbulence=True`)：取绝对值 — 火焰/烟雾效果
+3. **湍流模式** (`turbulence=True`，`octaves` 至少为 2)：取绝对值 — 火焰/烟雾效果
 
 **参数：** [noise_field](../skills/viz-ascii-art/references/EFFECTS.md#noise_field)
 
@@ -165,6 +165,8 @@ CPPN（组合模式生成网络）— 随机神经网络产生无限图案变化
 不需要训练，纯函数映射 `(x, y) → 图案`。不同种子产生完全不同的视觉效果。
 
 **参数：** [cppn](../skills/viz-ascii-art/references/EFFECTS.md#cppn)
+
+直接用 `Engine` 时，网络在构造时就定下来：用 `CPPNEffect.from_params(params, seed)`。`get_effect('cppn')` 总是同一个网络（种子 42），不看 `ctx.seed` 和 `ctx.params` 里的网络参数。
 
 **默认配色：** 网络自己输出颜色。指定 `color_scheme` 或 `palette` 时从中取色。
 
@@ -256,7 +258,7 @@ Conway 生命游戏 — B3/S23 规则细胞自动机，追踪存活年龄映射�
 
 **算法：**
 1. 坐标转极坐标 `(radius, angle)`
-2. 螺旋值：`fract(angle/TAU * arms + radius * tightness + t)`
+2. 螺旋值：`fract(angle/TAU * arms + radius * tightness * 10 + t)`，`radius` 以短边的一半为 1
 3. RGB 三通道各施加不同半径/角度偏移 → 色差效果
 4. Smoothstep 曲线锐化过渡
 
@@ -271,7 +273,7 @@ Conway 生命游戏 — B3/S23 规则细胞自动机，追踪存活年龄映射�
 域扭曲 — 迭代噪声位移产生有机流体扭曲（参考 Inigo Quilez warp 技术）。
 
 **算法：**
-1. 归一化坐标乘以 `warp_freq`
+1. 格子坐标（不归一化）乘以 `warp_freq`，所以图案随输出尺寸变化
 2. 迭代 `iterations` 次：用两个独立噪声实例采样 (dx, dy) 位移
 3. 累加位移 `px += dx * warp_amount`
 4. 在扭曲后的坐标处采样 FBM 噪声（3 层）得到最终值
@@ -296,7 +298,7 @@ Conway 生命游戏 — B3/S23 规则细胞自动机，追踪存活年龄映射�
 
 **参数：** [sand_game](../skills/viz-ascii-art/references/EFFECTS.md#sand_game)
 
-**默认配色：** 固定三种沙色（暖沙/红沙/蓝灰）；有调色板时从中取三种颜色
+**默认配色：** 固定三种沙色（暖沙/红沙/蓝灰）；有调色板时颜色随高度沿调色板变化，每种沙粒再错开 0.3
 
 ---
 
@@ -339,6 +341,9 @@ Conway 生命游戏 — B3/S23 规则细胞自动机，追踪存活年龄映射�
 `procedural/compositor.py` 提供效果叠加：
 
 ```python
+from procedural.compositor import BlendMode, CompositeEffect
+from procedural.effects import PlasmaEffect, WaveEffect
+
 composite = CompositeEffect(
     effect_a=PlasmaEffect(),
     effect_b=WaveEffect(),
@@ -349,7 +354,7 @@ composite = CompositeEffect(
 
 四种 `BlendMode` 的公式见 [composition.md](composition.md#blendmode)，`mix` 控制 effect_b 的不透明度（0.0-1.0）。
 
-两个效果的参数互不影响：effect_a 读 `ctx.params`，effect_b 只读 `ctx.params["_overlay_params"]`。
+两个效果的参数互不影响：effect_a 读 `ctx.params`，effect_b 只读 `ctx.params["_overlay_params"]`。柔性管线总会设置这个键；自己用 `Engine` 时要传它（可以是 `{}`），没有这个键时两个效果共用 `ctx.params`。
 
 ### MaskedCompositeEffect（遮罩合成）
 
@@ -357,6 +362,7 @@ composite = CompositeEffect(
 
 ```python
 from procedural.compositor import MaskedCompositeEffect
+from procedural.effects import PlasmaEffect, WaveEffect
 from procedural.masks import RadialMask
 
 masked = MaskedCompositeEffect(
@@ -368,7 +374,7 @@ masked = MaskedCompositeEffect(
 )
 ```
 
-遮罩的 `char_idx` 0-9 就是混合权重。详见 [composition.md](composition.md)。
+遮罩的 `char_idx` 0-9 表示偏向哪个效果（0 = effect_a，9 = effect_b）。合成时再按 `threshold` 和 `softness` 做一次 smoothstep，得到最终的混合权重，所以过渡带比遮罩本身窄。详见 [composition.md](composition.md)。
 
 ---
 

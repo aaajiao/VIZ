@@ -1,5 +1,5 @@
 """
-viz.procedural.core - 数学原语模块
+procedural.core - 数学原语模块
 
 play.core 风格的数学工具：向量运算、噪声、距离场、插值函数。
 纯 Python 实现，无外部依赖。
@@ -7,19 +7,19 @@ play.core 风格的数学工具：向量运算、噪声、距离场、插值函�
 用法::
 
     # 向量
-    from viz.procedural.core.vec import Vec2, length, normalize, rotate, dot
+    from procedural.core.vec import Vec2, length, normalize, rotate, dot
 
     # 数学
-    from viz.procedural.core.mathx import clamp, mix, smoothstep, map_range
+    from procedural.core.mathx import clamp, mix, smoothstep, map_range
 
     # 噪声
-    from viz.procedural.core.noise import ValueNoise
+    from procedural.core.noise import ValueNoise
 
     # 距离场
-    from viz.procedural.core.sdf import sd_circle, sd_box, op_smooth_union
+    from procedural.core.sdf import sd_circle, sd_box, op_smooth_union
 
     # 或者一次性导入全部
-    from viz.procedural.core import *
+    from procedural.core import *
 """
 
 # vec.py - 2D 向量

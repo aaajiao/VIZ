@@ -133,6 +133,8 @@ def _clean_number(data, field, default, low, high, cast, warnings):
         value = cast(raw)
         if value != value:
             raise ValueError("NaN")
+        if isinstance(raw, float) and value != raw:
+            warnings.append(f"{field} changed from {raw} to {value}: expected an integer")
     except (TypeError, ValueError, OverflowError):
         suffix = "" if default is None else f", using default {default}"
         warnings.append(f"{field} ignored: invalid value {raw!r}{suffix}")
@@ -207,6 +209,8 @@ def make_content(data=None):
                 except (TypeError, ValueError, OverflowError):
                     warnings.append(f"palette color dropped: {color!r}")
                     continue
+                if [r, g, b] != list(color):
+                    warnings.append(f"palette color {color!r} changed to {[r, g, b]}")
                 validated.append((r, g, b))
             palette = validated if len(validated) >= 2 else None
             if palette is None:

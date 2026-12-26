@@ -12,7 +12,11 @@ VIZ picks an effect at random per seed. Override it with the `effect` field:
 
 `params` go to that effect and win over `variant` values. A name the effect does not read is ignored with a warning. Without `effect`, VIZ picks one that reads the given params. `viz capabilities` lists all names and defaults under `effect_params`.
 
-Ranges cover what VIZ picks on its own. They are a guide, not a limit.
+Ranges cover what VIZ picks on its own. They are a guide, not a limit, except that `mod_xor.layers` and `wobbly.iterations` stop at 3, and `flame.intensity` above 3 looks the same as 3.
+
+A parameter you leave out is usually picked per seed, not set to its default. `Default` is a neutral value: pass it yourself when you need it. For a fully fixed effect, pass every parameter in its table.
+
+Some patterns are measured in cells of about 6.75 px, so a smaller image shows fewer and larger details, not the same picture: `wave`, `wobbly`, `mod_xor`, `ten_print`, `game_of_life`, the grains of `sand_game`, the tongues of `flame`, the sensors of `slime_dish`, the `noise` mask, the outlines of `edge_detect`, `scanlines` and `pixelate`. Check these at the final size.
 
 ## Effects
 
@@ -65,7 +69,7 @@ Best for: Flowing, calm, meditative moods
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
 | wave_count | 5 | 1-10 | Number of stacked waves |
-| frequency | 0.1 | 0.005-0.35 | Base frequency |
+| frequency | 0.1 | 0.005-0.35 | Base frequency in radians per cell: 0.1 is about 2.5 waves over 1080 px |
 | amplitude | 1.0 | 0.5-3.0 | Wave height; larger means more contrast |
 | speed | 1.0 | 0.1-7.0 | Animation speed |
 | self_warp | 0.0 | 0.0-1.0 | Wave-feedback coordinate warp |
@@ -89,8 +93,8 @@ Best for: Mysterious, psychedelic, awe-inspiring
 | freq_b | 13.0 | 1-20 | Rays in field B |
 | speed_a | 0.5 | -5-5 | Rotation speed of field A |
 | speed_b | -0.3 | -5-5 | Rotation speed of field B |
-| offset_a | 0.0 | -0.5-0.5 | Center offset of field A |
-| offset_b | 0.0 | -0.5-0.5 | Center offset of field B |
+| offset_a | 0.0 | -0.5-0.5 | Horizontal shift of field A's center, as a share of the width. No effect when `multi_center` is above 1 |
+| offset_b | 0.0 | -0.5-0.5 | Horizontal shift of field B's center, as a share of the width |
 | distortion | 0.0 | 0.0-1.0 | Polar noise distortion |
 | multi_center | 1 | 1-4 | Number of interference centers |
 
@@ -131,12 +135,12 @@ Best for: Organic, natural, calm moods
 | Param | Default | Range | Description |
 |-------|---------|-------|-------------|
 | octaves | 4 | 1-8 | FBM octave layers |
-| scale | 0.05 | 0.005-0.35 | Noise frequency |
+| scale | 0.05 | 0.005-0.35 | Size of the noise blobs, as a share of the image height: smaller is finer |
 | lacunarity | 2.0 | 1.5-3.0 | Frequency step per octave |
 | gain | 0.5 | 0.3-0.8 | Amplitude decay per octave |
 | animate | true | bool | Move over time |
 | speed | 0.5 | 0.1-7.0 | Animation speed |
-| turbulence | false | bool | Sharp, smoke-like ridges |
+| turbulence | false | bool | Sharp, smoke-like ridges. Needs `octaves` of 2 or more |
 
 ---
 
@@ -157,7 +161,7 @@ Best for: Unique, seed-dependent artistic patterns. Every seed produces complete
 | use_radial | true | bool | Feed the distance from the center |
 | use_time | true | bool | Feed the time, so videos change |
 | color_mode | "hsv" | hsv/rgb | Colors when no `color_scheme` or `palette` is set |
-| seed | image seed | int | Network seed; fix it to keep one pattern |
+| seed | image seed | int | Network seed; fix it to keep one pattern. Left out, it is a number derived from the image seed, not the image seed itself |
 
 ---
 
@@ -200,6 +204,8 @@ Best for: Organic complexity, contemplative moods
 ### donut
 
 **Rotating 3D torus with z-buffer and per-pixel lighting (donut.c)**
+
+It turns only in a GIF or MP4. A PNG always shows the starting pose, edge-on, where the hole cannot be seen.
 
 Best for: Futuristic, technical aesthetics
 
@@ -249,6 +255,8 @@ Best for: Mathematical, abstract, high-energy visuals
 
 **3D rotating wireframe cube via SDF edge rendering with perspective**
 
+It turns only in a GIF or MP4. A PNG always shows the starting pose, face-on: two nested squares, with displaced corners if `vertex_noise` is above 0. At the default `scale` and `edge_thickness` the two merge into one thick frame; `scale` 0.6 with `edge_thickness` 0.01 keeps them apart.
+
 Best for: Geometric, tech aesthetics, structured moods
 
 ```json
@@ -269,7 +277,7 @@ Best for: Geometric, tech aesthetics, structured moods
 
 ### chroma_spiral
 
-**Polar spiral with chromatic aberration (RGB channel offset)**
+**Polar spiral made of three overlapping, shifted copies**
 
 Best for: Psychedelic, hypnotic, colorful aesthetics
 
@@ -282,7 +290,7 @@ Best for: Psychedelic, hypnotic, colorful aesthetics
 | arms | 3 | 1-8 | Number of spiral arms |
 | tightness | 0.5 | 0.1-2.0 | Spiral compression |
 | speed | 1.0 | 0.1-7.0 | Animation speed |
-| chroma_offset | 0.1 | 0.0-0.3 | Chromatic aberration strength |
+| chroma_offset | 0.1 | 0.0-0.3 | Distance between the three copies. 0 gives one sharp spiral. The copies line up again about every 0.1 / `tightness`, so larger is not always blurrier: at `tightness` 0.5, 0.07 blurs the arms and 0.2 is nearly sharp again. Colors come from the palette, so there are no RGB fringes |
 | distortion | 0.0 | 0.0-1.0 | Polar noise distortion |
 | multi_center | 1 | 1-4 | Number of spiral centers |
 
@@ -379,7 +387,9 @@ Combine two effects using overlay:
 }
 ```
 
-`params` apply to `effect` only; the overlay effect uses its own.
+`params` apply to `effect` only. The overlay's parameters are picked per seed and cannot be set.
+
+With `effect` alone, the seed decides how the two are combined, and about half of the images use a mask. Give `blend` or `mix` to blend them everywhere, or `mask` to give each its own region (see [COMPOSITION.md](COMPOSITION.md)).
 
 **Blend modes**:
 - `ADD` — Additive blending (brightens)

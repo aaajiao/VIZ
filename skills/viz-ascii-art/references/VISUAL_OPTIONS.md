@@ -2,6 +2,20 @@
 
 Run `viz capabilities --format json` for the authoritative, version-accurate list. This file provides context and categories.
 
+## Output Settings
+
+| Field | Default | Range | Meaning |
+|-------|---------|-------|---------|
+| `seed` | random | any integer | The seed that was used is in `results` |
+| `width` / `height` | 1080 | 120-3840 | Pixels. Giving only one changes the proportions |
+| `video` | false | | GIF instead of PNG |
+| `mp4` | false | | Also an MP4 (needs FFmpeg), turns on `video` |
+| `duration` | 3.0 | 0.1-30 | Seconds, only with `video` |
+| `fps` | 15 | 1-60 | Only with `video`. A GIF plays at most 50 frames per second and skips the rest, an MP4 has them all |
+| `variants` | 1 | 1-20 | Number of images, with consecutive seeds |
+
+Text is cut at 120 characters for `headline`, 80 for `title`, 500 for `body` and 60 for each of the `metrics`, of which the first 4 are drawn. Values that were cut, moved into their range or turned into a whole number are listed in `warnings`.
+
 ## Layouts (5)
 
 | Layout | Description |
@@ -29,7 +43,7 @@ Run `viz capabilities --format json` for the authoritative, version-accurate lis
 | `fire` | Black -> Dark Red -> Orange -> Bright Yellow | Intense/fiery |
 | `default` | Per-seed palette | Same as leaving the field out |
 
-Set via `color_scheme` field in JSON or `--color-scheme` CLI arg. A named scheme colors every effect and the background fill. Custom palettes (`palette` field: 2+ RGB triplets) override named schemes.
+Set via `color_scheme` field in JSON or `--color-scheme` CLI arg. A named scheme colors every effect and the background fill. Custom palettes (`palette` field: 2+ RGB triplets of whole numbers from 0 to 255) override named schemes.
 
 ### Procedural Palette Generation
 
@@ -71,7 +85,7 @@ By default each background character is one flat block of color, so the gradient
 
 | Field | Range | Meaning |
 |-------|-------|---------|
-| `char_size` | 8-120 | Character height in pixels on a 1080 px canvas. Other canvases scale it, and it is never less than 8 real pixels. `24` gives 90 x 45 characters, `16` keeps more of the picture, `48` is bold. `16`, `32`, `48` and other multiples of 16 have the crispest edges |
+| `char_size` | 8-120 | Character height in pixels on a 1080 px canvas. Other canvases scale it, and it is never less than 8 real pixels. `24` gives 90 x 45 characters (45 x 45 with the full-width gradients `stars_density`, `sparkles`, `geo_misc` and `misc_symbols`), `16` keeps more of the picture, `48` is bold. `16`, `32`, `48` and other multiples of 16 have the crispest edges |
 
 - `gradient` decides which characters you see. `alpha_upper`, `digits`, `classic`, `punctuation` and `stars_density` read as text; `vbar`, `hbar` and `blocks` look like stripes or tiles.
 - The seed keeps its composition, colors, faces and text. Thin lines and fine patterns soften, because one character covers several cells.
@@ -79,7 +93,7 @@ By default each background character is one flat block of color, so the gradient
 
 ## Vocabulary Overrides
 
-Emotion drives all visual choices by default. Override via `vocabulary` field:
+By default the emotion picks the moods of the faces, and the seed picks particles and decoration characters. Override them with the `vocabulary` field to fit your topic:
 
 ```json
 {"emotion": "euphoria", "vocabulary": {"particles": "$€¥₿↑↓", "kaomoji_moods": ["euphoria", "excitement"]}}
@@ -92,6 +106,24 @@ Emotion drives all visual choices by default. Override via `vocabulary` field:
 | `decoration_chars` | list[str] | Override decoration characters. Drawn by `corners`, `edges`, `scattered` and `minimal`; without a `decoration` one of these is picked |
 | `ambient_words` | object | Faint small words scattered over the picture, grouped by mood: `{"positive": [...], "neutral": [...], "negative": [...]}`. Only the group that fits the emotion is used (`positive` above valence 0.2, `negative` below -0.2, else `neutral`), and the seed draws 0 to 2 words from it |
 
-`vocabulary` works without any text fields. Unknown keys and moods are listed in `warnings`.
+`vocabulary` works without any text fields. Unknown keys and unknown `kaomoji_moods` are listed in `warnings`; a wrong group name inside `ambient_words` is not.
 
 Run `viz capabilities --format json` to discover all available `kaomoji_moods`.
+
+## Image Conversion
+
+`viz convert <image> --output-dir <dir>` turns a picture into ASCII art and saves one PNG, without a `.json`.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--charset` | `classic` | `classic` / `simple` / `blocks` / `bull` / `bear` / `numbers` / `money`. Any other text is used as your own characters, from sparse to dense, so a misspelt name is not an error |
+| `--scale` | 0.3 | Characters per source pixel. The output is `source width x scale x 8` pixels wide: for about 1080 px use 135 / source width |
+| `--emotion` | `neutral` | `bull` tints green, `bear` tints red |
+
+Input JSON is optional and adds a caption in a dark bar at the bottom. Only `headline`, `metrics` and `timestamp` are read, and no time is drawn without `timestamp`:
+
+```bash
+viz convert photo.jpg --scale 0.06 --emotion bull --output-dir ./runs/photo <<'EOF'
+{"headline": "BTC $95K", "metrics": ["ETH: $4.2k"]}
+EOF
+```

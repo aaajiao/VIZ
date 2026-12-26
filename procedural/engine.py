@@ -12,18 +12,20 @@
        for y, x: buffer[y][x] = effect.main(x, y, context, state)
        effect.post(context, buffer, state)
 
-    2. Buffer → Image:
-       img_low = buffer_to_image(buffer)
-       (给了 char_size 时改用 draw_characters()，直接得到输出分辨率的图像，跳过第 4 步)
+    2. PostFX 链和背景填充:
+       params["_postfx_chain"] 逐个改 buffer，bg_fill() 填上 bg=None 的格子
 
-    3. Sprite 层:
-       for sprite in sprites: sprite.render(img_low, time)
+    3. Buffer → Image:
+       buffer_to_image() → 按情绪调亮度，画面不低于亮度下限 → lift_levels() → upscale_image()
+       (给了 char_size 时，亮度之后改用 draw_characters() 直接画出输出分辨率的图像)
 
-    4. 上采样:
-       img_high = upscale_image(img_low, output_size)
+    4. Sprite 层 (坐标是输出图像的像素):
+       for sprite in sprites: sprite.render(img, time)
 
     5. 后处理:
-       sharpen + contrast enhancement
+       filter + contrast + brightness
+
+    6. on_top 的精灵最后画，不受滤镜影响
 
 用法示例::
 
@@ -33,7 +35,7 @@
 
     engine = Engine(internal_size=(160, 160), output_size=(1080, 1080))
     effect = get_effect('plasma')
-    sprites = [TextSprite('HELLO', x=80, y=80, color='#00ff00')]
+    sprites = [TextSprite('HELLO', x=540, y=540, color='#00ff00', font_size=96)]
 
     # 渲染单帧
     frame = engine.render_frame(effect, sprites, time=0.0, frame=0, seed=42)
@@ -129,7 +131,8 @@ class Engine:
         output_size: 最终输出分辨率 (width, height)，如 (1080, 1080)
         char_size: 背景字符在输出图像里的高度 (像素)。默认 None：每格放大成一个色块，看不出字形
         gradient_name: ASCII 梯度名称 (传递给 buffer_to_image)
-        color_scheme: 颜色方案 (传递给 buffer_to_image)
+        color_scheme: 只用于背景填充，_bg_fill_spec 没写 color_scheme、也没有调色板时才起作用；
+            不改变效果的颜色，要给效果上色，在 params 里给 _palette
         sharpen: 是否应用锐化后处理 (默认 True)
         contrast: 对比度增强系数 (默认 1.2，1.0 = 不增强)
 
@@ -234,11 +237,11 @@ class Engine:
         2. 调用 effect.pre() 预处理
         3. 逐像素调用 effect.main() 填充 Buffer
         4. 调用 effect.post() 后处理
-        5. Buffer → 低分辨率图像
-        6. 渲染 sprites 到图像
-        7. 上采样到最终分辨率
-        8. 应用后处理 (sharpen + contrast)
-        9. 渲染 on_top 的 sprites (标题、指标等要读的文字)
+        5. PostFX 链，再用 bg_fill 填背景
+        6. Buffer → 图像，按情绪调亮度并守住亮度下限
+        7. 上采样到最终分辨率 (有 char_size 时直接画字符)
+        8. 渲染 sprites，坐标是输出图像的像素
+        9. 滤镜、对比度、亮度，最后渲染 on_top 的 sprites (标题、指标等要读的文字)
 
         Args:
             effect: 效果实例 (实现 Effect Protocol: pre/main/post)
@@ -246,7 +249,14 @@ class Engine:
             time: 当前时间 (秒)
             frame: 当前帧号
             seed: 随机种子
-            params: 效果参数字典 (可选)
+            params: 效果参数字典 (可选)，也放引擎自己的设置:
+                warmth, saturation, brightness: 情绪推出的颜色和亮度 (0-1)
+                _palette: 颜色列表，效果按它上色。cppn 默认用自己的颜色，再给 _palette_forced: True 才按它上色
+                _postfx_chain: [{"type": "vignette", "strength": 0.5}, ...]
+                _bg_fill_spec: 背景填充规格，见 bg_fill()。不给时填一层 noise_field
+                _postprocess_spec: {"filter_mode", "contrast", "blur_radius", "brightness_adjust"}，
+                    写了的项优先于 Engine 的 sharpen 和 contrast
+                _brightness_floor: 画面亮度的下限，见 picture_level()
 
         Returns:
             PIL Image - 渲染完成的帧图像 (output_size 分辨率)
