@@ -1,6 +1,7 @@
 """test 看得清的字符 - the background drawn with readable characters (char_size)"""
 
 import random
+import statistics
 
 import pytest
 from PIL import Image, ImageChops, ImageDraw
@@ -10,7 +11,7 @@ from lib.fonts import get_font
 from procedural.engine import Engine
 from procedural.flexible import VAD_ANCHORS, FlexiblePipeline
 from procedural.palette import contrast_ratio, raise_contrast
-from procedural.renderer import draw_characters
+from procedural.renderer import draw_characters, picture_level
 from procedural.types import Cell
 
 EMOTIONS = sorted(VAD_ANCHORS)
@@ -121,7 +122,49 @@ class TestContrast:
         assert brightest >= 2
 
 
+    @pytest.mark.parametrize("brightness", [0.3, 1.0, 2.0])
+    def test_brightness_moves_everything_and_keeps_characters_clear(self, brightness):
+        buffer = grid(9, (60, 50, 40), (30, 40, 50))
+        image = draw_characters(buffer, (96, 96), 24, "classic", brightness=brightness)
+        colors = [color for _, color in image.getcolors(9999)]
+        back = tuple(int(c * brightness) for c in (30, 40, 50))
+        assert min(colors, key=sum) == back
+        assert contrast_ratio(max(colors, key=sum), back) >= 2
+
+    def test_later_contrast_loss_is_made_up_for(self):
+        def ratio(loss):
+            image = draw_characters(grid(9, (9, 9, 9)), (96, 96), 24, "classic", contrast_loss=loss)
+            return contrast_ratio(max(c for _, c in image.getcolors(9999)), (0, 0, 0))
+
+        assert ratio(0.7) > ratio(1.0) + 0.3
+
+
 class TestScene:
+    def test_quiet_pictures_are_dim_but_visible(self):
+        def backgrounds(emotion):
+            for seed in range(8):
+                pipe = FlexiblePipeline(output_size=(270, 270), internal_size=(40, 40))
+                engine, args = pipe._build_scene(
+                    None, emotion, None, seed, None, None, {"char_size": 48}
+                )
+                yield picture_level(engine.render_frame(**{**args, "sprites": []}))
+
+        lively = min(statistics.mean(backgrounds(emotion)) for emotion in ("euphoria", "panic"))
+        for emotion in ("calm", "sadness", "despair", "apathy"):
+            found = list(backgrounds(emotion))
+            assert min(found) > 0.08, (emotion, found)
+            assert statistics.mean(found) < lively, emotion
+
+    def test_brightness_floor_applies(self):
+        # 情绪再暗，字符画面也不低于下限；情绪亮时更亮
+        # However dim the emotion, characters keep to the floor, and a bright one is brighter
+        def level(brightness, floor):
+            _, engine, args = scene(3)
+            params = {**args["params"], "brightness": brightness, "_brightness_floor": floor}
+            return picture_level(engine.render_frame(**{**args, "params": params, "sprites": []}))
+
+        assert level(0.0, 0.05) < level(0.0, 0.12) < level(1.0, 0.12)
+
     @pytest.mark.parametrize("seed", range(12))
     def test_boxes_match_what_sprites_draw(self, seed):
         content = {"headline": "BTC BREAKS $100K 市场大涨", "metrics": ["ETH +4%"]}

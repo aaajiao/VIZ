@@ -59,6 +59,7 @@ __all__ = [
     "buffer_to_image",
     "draw_characters",
     "lift_levels",
+    "picture_level",
     "upscale_image",
 ]
 
@@ -198,6 +199,19 @@ def buffer_to_image(
     return img
 
 
+def picture_level(image: Image.Image) -> float:
+    """
+    整幅画面有多亮 (0-1) - How bright the whole picture is
+
+    取最亮通道的均方根：亮的部分占的比重大，所以一小块亮色配黑底不算太暗；
+    按通道看，深蓝色的画面也不会因为蓝色对亮度贡献小而被当成黑的。
+    The root mean square of the strongest channel. Bright parts weigh more, so a
+    bright shape on black does not count as too dark, and looking at channels keeps
+    a deep blue picture from counting as black.
+    """
+    return max(ImageStat.Stat(image).rms) / 255
+
+
 # 画面明暗的最小标准差 (0-255)，和最多放大几倍
 # Smallest standard deviation of the picture's brightness, and the most it is amplified
 _MIN_SPREAD = 10.0
@@ -225,15 +239,20 @@ def lift_levels(image: Image.Image, loss: float = 1.0) -> Image.Image:
     # 看变化最大的通道：蓝色对亮度的贡献很小，只看亮度会把清楚的蓝色画面当成全平的
     # Use the channel that varies most. Blue adds little to brightness, so a clear
     # blue picture would otherwise count as flat and be washed out
-    spread = max(ImageStat.Stat(image).stddev)
+    stat = ImageStat.Stat(image)
+    spread = max(stat.stddev)
     target = _MIN_SPREAD / max(0.1, loss)
     if spread >= target or spread < 0.05:
         return image
     gain = min(_MAX_GAIN, target / spread)
-    luma = ImageStat.Stat(image.convert("L"))
-    dark = max(0.0, luma.mean[0] - luma.stddev[0])
-    curve = [max(0, min(255, round(dark + (v - dark) * gain))) for v in range(256)]
-    return image.point(curve * 3)
+    # 每个通道守住自己的暗部：共用一个的话，单色画面里最强的通道会整体变亮，成为一片艳色
+    # Each channel keeps its own dark end. With a shared one, the strongest channel of
+    # a single-colored picture would rise as a whole and turn it into a loud field
+    curves = []
+    for mean, stddev in zip(stat.mean, stat.stddev):
+        dark = max(0.0, mean - stddev)
+        curves += [max(0, min(255, round(dark + (v - dark) * gain))) for v in range(256)]
+    return image.point(curves)
 
 
 def upscale_image(image: Image.Image, target_size: tuple[int, int]) -> Image.Image:
@@ -287,7 +306,8 @@ def draw_characters(
     char_size: int,
     gradient_name: str = "default",
     covered: Iterable[tuple[float, ...]] = (),
-    loss: float = 1.0,
+    brightness: float = 1.0,
+    contrast_loss: float = 1.0,
 ) -> Image.Image:
     """
     用看得清的字符画出 Buffer - Draw the buffer with characters big enough to read
@@ -304,7 +324,8 @@ def draw_characters(
         char_size: 字符高度 (像素)，奇数会加 1。半角字符的宽度是它的一半
         gradient_name: ASCII 梯度名称
         covered: 会被脸和文字盖住的范围 (left, top, right, bottom)，那里不画字符
-        loss: 后处理会把对比度乘上这个系数 (0-1]，先补回来
+        brightness: 整个画面的亮度乘上这个系数
+        contrast_loss: 后处理会把对比度乘上这个系数 (0-1]，先补回来
 
     Returns:
         PIL.Image.Image: size 大小的图像
@@ -335,6 +356,9 @@ def draw_characters(
         averaged(cell.fg[i] * k for cell, k in zip(cells, inks)) for i in range(3)
     )
     back = _back_plane(cells, source).resize((cols, rows), Image.Resampling.BOX)
+    # 先调亮度再保证对比度，所以很暗的画面里字符也看得见
+    # Brightness comes before contrast, so characters stay visible in a dark picture
+    back = back.point([min(255, int(v * brightness)) for v in range(256)] * 3)
     behind = back.tobytes()
 
     hidden = set()
@@ -348,7 +372,7 @@ def draw_characters(
 
     grid = (cols * cell_w, rows * cell_h)
     mask = Image.new("L", grid)
-    gain = _CHAR_CONTRAST / max(0.1, loss)
+    gain = _CHAR_CONTRAST / max(0.1, contrast_loss)
     colors = []
     for i, k in enumerate(ink):
         # 四舍五入，否则最密的字符几乎不出现；有墨的格子至少用第一个看得见的字符
@@ -358,7 +382,7 @@ def draw_characters(
         if char == " " or i in hidden:
             colors.append((0, 0, 0))
             continue
-        color = [min(255, max(0, int(plane[i] / k))) for plane in (red, green, blue)]
+        color = [min(255, max(0, int(plane[i] / k * brightness))) for plane in (red, green, blue)]
         colors.append(raise_contrast(color, behind[3 * i : 3 * i + 3], gain))
         mask.paste(_tile(char, cell_w, cell_h), (i % cols * cell_w, i // cols * cell_h))
 

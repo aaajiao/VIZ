@@ -58,7 +58,19 @@ import time as _time
 from PIL import ImageEnhance, ImageFilter
 
 from .types import Context, Cell
-from .renderer import buffer_to_image, draw_characters, lift_levels, upscale_image
+from .renderer import (
+    buffer_to_image,
+    draw_characters,
+    lift_levels,
+    picture_level,
+    upscale_image,
+)
+
+# 画面亮度的默认下限 (见 picture_level)，和暗场景最多提亮几倍
+# Default lower limit for the brightness of a picture (see picture_level), and the
+# most a dark scene is brightened to reach it
+_BRIGHTNESS_FLOOR = 0.14
+_MAX_LIFT = 3.0
 
 __all__ = [
     "Engine",
@@ -296,13 +308,15 @@ class Engine:
                     fx_kwargs["_time"] = ctx.time
                     fx_fn(buffer, **fx_kwargs)
 
-        # 5c-pre. 去除 Cell 别名 (某些效果复用 Cell 对象，直接修改会导致多次缩放)
+        # 5c. 去除 Cell 别名 (某些效果复用 Cell 对象，bg_fill 会改 cell.bg，共用的只会按第一个像素填充)
+        #     Some effects reuse Cell objects. bg_fill sets cell.bg, so a shared cell
+        #     would keep the fill of its first pixel
         for _y in range(h):
             for _x in range(w):
                 _c = buffer[_y][_x]
                 buffer[_y][_x] = Cell(_c.char_idx, _c.fg, _c.bg)
 
-        # 5c-fill. 第二渲染通道背景填充
+        # 5d. 第二渲染通道背景填充
         from procedural.bg_fill import bg_fill
         _bg_spec = params.get("_bg_fill_spec", {})
         if not _bg_spec:
@@ -323,7 +337,15 @@ class Engine:
         _bg_spec["_time"] = ctx.time
         texture = bg_fill(buffer, w, h, seed, _bg_spec)
 
-        # 5c. 情感亮度缩放 (brightness 从 emotion -> pipeline -> engine)
+        # 6. Buffer → 低分辨率图像
+        img = buffer_to_image(
+            buffer,
+            char_size=1,
+            gradient_name=self.gradient_name,
+            color_scheme=self.color_scheme,
+        )
+
+        # 6a. 情感亮度缩放 (brightness 从 emotion -> pipeline -> engine)
         brightness = params.get("brightness", 1.0)
         saturation = params.get("saturation", 1.0)
 
@@ -337,25 +359,28 @@ class Engine:
         # 随机抖动: 同一 seed 一致，不同 seed 有变化
         _jitter_rng = random.Random(seed ^ 0xB817)
         dim_factor = base_factor + _jitter_rng.uniform(-0.12, 0.12)
-        brightness_floor = max(0.08, params.get("_brightness_floor", 0.20))
-        dim_factor = max(brightness_floor, min(1.0, dim_factor))
+        dim_factor = max(0.0, min(1.0, dim_factor))
 
-        if dim_factor < 0.98:
-            for row in buffer:
-                for cell in row:
-                    r, g, b = cell.fg
-                    cell.fg = (int(r * dim_factor), int(g * dim_factor), int(b * dim_factor))
-                    if cell.bg is not None:
-                        br, bg_, bb = cell.bg
-                        cell.bg = (int(br * dim_factor), int(bg_ * dim_factor), int(bb * dim_factor))
-
+        # 下限管的是画面，不是系数：场景本身有多亮差别很大，同一个系数会让其中一些接近全黑
+        # The floor is on the picture, not on the factor. Scenes differ a lot in how
+        # bright they are to begin with, so the same factor leaves some almost black
         _pp_spec = params.get("_postprocess_spec", {})
+        level = picture_level(img)
+        if level > 0:
+            # 后处理的 brightness_adjust 还会压暗，先补回来
+            # Make up for the brightness_adjust that post-processing applies later
+            loss = max(0.1, min(1.0, _pp_spec.get("brightness_adjust", 1.0)))
+            brightness_floor = params.get("_brightness_floor", _BRIGHTNESS_FLOOR) / loss
+            dim_factor = max(dim_factor, min(_MAX_LIFT, brightness_floor / level))
+
         # 后处理会压低对比度时，画面先多留一些 - Make up for contrast that post-processing takes away
-        loss = min(1.0, _pp_spec.get("contrast", self.contrast))
+        contrast_loss = min(1.0, _pp_spec.get("contrast", self.contrast))
         if self.char_size:
-            # 6-7. 直接在输出分辨率画出字符。精灵盖住的格子留空，字符和脸不会混在一起
-            #      Draw real characters at the output resolution. Cells under a sprite
-            #      stay blank, so characters and faces do not run into each other
+            # 6b-7. 直接在输出分辨率画出字符，上面的小图只用来定亮度。精灵盖住的格子留空，
+            #       字符和脸不会混在一起
+            #       Draw real characters at the output resolution; the small image above
+            #       only sets the brightness. Cells under a sprite stay blank, so
+            #       characters and faces do not run into each other
             if texture and not any(cell.char_idx for row in buffer for cell in row):
                 # 主效果整个是空的，就用背景纹理的字符，画面里总有字符可看
                 # The main effect is blank all over: show the texture's characters instead
@@ -369,21 +394,17 @@ class Engine:
                 self.char_size,
                 gradient_name=self.gradient_name,
                 covered=[box for box in boxes if box is not None],
-                loss=loss,
+                brightness=dim_factor,
+                contrast_loss=contrast_loss,
             )
             if _pp_spec.get("filter_mode") == "blur":
                 _pp_spec = {**_pp_spec, "filter_mode": "none"}
         else:
-            # 6. Buffer → 低分辨率图像
-            img = buffer_to_image(
-                buffer,
-                char_size=1,
-                gradient_name=self.gradient_name,
-                color_scheme=self.color_scheme,
-            )
+            if not 0.98 <= dim_factor <= 1.0:
+                img = img.point([min(255, int(v * dim_factor)) for v in range(256)] * 3)
 
             # 6b. 几乎全黑的画面拉开到看得见
-            img = lift_levels(img, loss=loss)
+            img = lift_levels(img, loss=contrast_loss)
 
             # 7. 上采样到输出分辨率 (精灵坐标在输出空间，必须先上采样)
             img = upscale_image(img, self.output_size)

@@ -94,7 +94,7 @@ class SceneSpec:
     gradient_name: str = "classic"
     char_size: int | None = None  # 背景字符的高度 (1080 设计尺寸)，None 时每格是一个色块
     postprocess_spec: dict[str, Any] = field(default_factory=dict)
-    brightness_floor: float = 0.20
+    brightness_floor: float = 0.14
 
     # 粒子字符
     particle_chars: str = "01·"
@@ -255,13 +255,11 @@ class VisualGrammar:
         elif valence > 0.7 and arousal > 0.5:
             spec.postprocess_spec["brightness_adjust"] = self.rng.uniform(1.03, 1.15)
 
-        # === 亮度地板 (emotion 驱动动态范围) ===
-        if valence < -0.3:
-            floor_base = 0.10 + (1 + valence) * 0.12
-        else:
-            floor_base = 0.18 + valence * 0.08
-        spec.brightness_floor = _clamp(
-            floor_base + self.rng.uniform(-0.05, 0.05), 0.08, 0.40
+        # === 亮度地板 (画面再暗也要看得见，安静的情绪更暗一点) ===
+        # The darkest a picture may get (see picture_level): dim, but still visible.
+        # Like the brightness, it follows arousal first and valence second
+        spec.brightness_floor = (
+            0.145 + arousal * 0.02 + valence * 0.01 + self.rng.uniform(-0.01, 0.01)
         )
 
         # === 粒子字符 ===

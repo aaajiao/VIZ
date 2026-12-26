@@ -13,14 +13,15 @@ from lib.content import make_content
 from lib.fonts import get_font
 from lib.text import draw_text, fit_text, keep_inside, text_box
 from procedural.effects import get_effect
+from procedural.engine import Engine
 from procedural.flexible import FlexiblePipeline
 from procedural.flexible.color_space import ContinuousColorSpace, palette_from_colors
 from procedural.flexible.emotion import VAD_ANCHORS
 from procedural.layers import KaomojiSprite, TextSprite
 from procedural.layouts import force_directed_layout
 from procedural.palette import contrast_ratio, ensure_contrast, value_to_color
-from procedural.renderer import lift_levels
-from procedural.types import Context
+from procedural.renderer import lift_levels, picture_level
+from procedural.types import Cell, Context
 
 EMOTIONS = sorted(VAD_ANCHORS)
 LAYOUTS = ["random_scatter", "grid_jitter", "spiral", "force_directed", "preset"]
@@ -312,6 +313,14 @@ class TestBackground:
         image.paste((0, 0, 110), (0, 0, 20, 40))
         assert lift_levels(image) is image
 
+    def test_flat_color_does_not_turn_loud(self):
+        # 单色画面只拉开图案，整体不变亮 - The pattern is stretched, the color stays as dark as it was
+        image = Image.new("RGB", (40, 40), (40, 5, 14))
+        image.paste((42, 6, 15), (0, 0, 20, 40))
+        before, after = ImageStat.Stat(image), ImageStat.Stat(lift_levels(image))
+        assert after.stddev[0] > 4 * before.stddev[0]
+        assert all(b < a + 10 for a, b in zip(before.mean, after.mean))
+
     def test_other_pictures_are_left_alone(self):
         clear = Image.linear_gradient("L").convert("RGB")
         flat = Image.new("RGB", (40, 40), (30, 30, 30))
@@ -327,6 +336,56 @@ class TestBackground:
             if ImageStat.Stat(image).stddev[0] < 6:
                 flat.append(emotion)
         assert len(flat) <= 2, flat
+
+    def test_level_counts_deep_blue_and_small_bright_shapes(self):
+        black, blue = Image.new("RGB", (40, 40)), Image.new("RGB", (40, 40), (0, 0, 70))
+        shape = Image.new("RGB", (40, 40))
+        shape.paste((200, 200, 200), (0, 0, 10, 10))
+        assert picture_level(black) == 0
+        assert picture_level(blue) == pytest.approx(70 / 255)
+        assert picture_level(shape) > 0.14 > ImageStat.Stat(shape.convert("L")).mean[0] / 255
+
+    @pytest.mark.parametrize("scene, adjust, expected", [
+        (200, 1.0, 60),  # 场景够亮，照常压暗 - A bright scene is dimmed as before
+        (60, 1.0, 36),  # 压到下限为止 - Dimmed down to the floor
+        (60, 0.8, 36),  # brightness_adjust 压暗的部分已经补上 - brightness_adjust is made up for
+        (20, 1.0, 36),  # 场景本身太暗，提亮 - A scene darker than the floor is brightened
+        (5, 1.0, 15),  # 最多三倍 - Three times at most
+    ])
+    def test_dimming_stops_at_the_floor(self, scene, adjust, expected):
+        class Flat:
+            def pre(self, ctx, buffer):
+                return {}
+
+            def main(self, x, y, ctx, state):
+                return Cell(9, (scene,) * 3, (scene,) * 3)
+
+            def post(self, ctx, buffer, state):
+                pass
+
+        engine = Engine((20, 20), (20, 20), sharpen=False, contrast=1.0)
+        params = {
+            "brightness": 0.3,
+            "_brightness_floor": 36 / 255,
+            "_postprocess_spec": {"filter_mode": "none", "contrast": 1.0, "brightness_adjust": adjust},
+        }
+        # 这个 seed 的亮度抖动是 0 - The brightness jitter of this seed is 0
+        pixel = engine.render_frame(Flat(), seed=23, params=params).getpixel((10, 10))
+        assert pixel[0] == pytest.approx(expected, abs=2)
+
+    def test_quiet_pictures_are_dim_but_visible(self):
+        def backgrounds(emotion):
+            for seed in range(8):
+                pipe = FlexiblePipeline(output_size=(270, 270), internal_size=(40, 40))
+                engine, args = pipe._build_scene(None, emotion, None, seed, None, None, None)
+                yield picture_level(engine.render_frame(**{**args, "sprites": []}))
+
+        # 高能量的负面情绪也比安静的亮 - Lively negative emotions are brighter than quiet ones too
+        lively = min(statistics.mean(backgrounds(emotion)) for emotion in ("euphoria", "panic"))
+        for emotion in ("calm", "sadness", "despair", "apathy"):
+            found = list(backgrounds(emotion))
+            assert min(found) > 0.08, (emotion, found)
+            assert statistics.mean(found) < lively, emotion
 
 
 class TestEffects:

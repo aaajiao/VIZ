@@ -4,9 +4,19 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+Backgrounds can be drawn with readable characters, and quiet emotions can be seen. Seeds from 0.9.1 keep their scene, but dark ones are brighter.
+
 ### Added
 
-- `char_size` (`--char-size`) draws the background with characters you can read. Each character used to be one flat block, so the 73 gradients differed only in brightness. The seed keeps its composition, colors, faces and text, and images without `char_size` are byte for byte the same as before.
+- `char_size` (`--char-size`) draws the background with characters you can read. Each character used to be one flat block, so the 73 gradients differed only in brightness. The seed keeps its composition, colors, faces and text, and nothing changes without the option.
+
+### Changed
+
+- Quiet emotions such as `calm`, `sadness` and `apathy` no longer come out almost black. They are still darker than lively ones, but no picture is dimmed below a level where its pattern shows, and scenes that are too dark to begin with are brightened up to three times. Dark pictures of lively emotions get the same lower limit; pictures that were bright enough look the same.
+
+### Fixed
+
+- Almost flat backgrounds in one strong color keep their brightness when their pattern is stretched. A few seeds turned into a loud red or green field.
 
 ## 0.9.1 - 2026-12-24
 
