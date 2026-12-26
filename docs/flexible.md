@@ -58,7 +58,7 @@ ev = text_to_emotion("市场暴跌 恐慌蔓延")
 |------|----------|
 | `warmth` | valence 越高越暖 |
 | `saturation` | arousal 越高越饱和 |
-| `brightness` | arousal 主导，valence 辅助 |
+| `brightness` | arousal 主导，valence 辅助：越安静越暗，但不会暗到看不见（见[亮度下限](#亮度下限)） |
 | `frequency` | arousal 越高频率越高 |
 | `speed` | arousal 越高速度越快 |
 | `complexity` | |arousal| 越大越复杂 |
@@ -72,6 +72,12 @@ ev = text_to_emotion("市场暴跌 恐慌蔓延")
 | `breath_amp` | arousal 正向 |
 | `animation_speed` | arousal 正向 |
 | `octaves` | complexity 映射 |
+
+### 亮度下限
+
+安静的情绪画得更暗，这是有意的，但图案要看得见。压暗的不止 `brightness` 一处：调色板、字符密度、`bg_fill` 的 dim 和暗角都会叠上来，所以同一个 `brightness` 可能让一张图刚好、另一张全黑。
+
+因此下限管的是整幅画面，不是系数。`Engine` 先按情绪压暗，再用 `picture_level()`（最亮通道的均方根，0–1）看结果；低于 `SceneSpec.brightness_floor` 就少压一点，场景本身太暗时最多提亮 3 倍。下限约 0.11–0.18，越安静越低。高于下限的画面不受影响。它管的是放大之前的背景：`brightness_adjust` 压暗的部分会先补上，之后的低对比度还可能再压低一点（最多约两成）。
 
 ### 向量操作
 
@@ -215,7 +221,8 @@ class SceneSpec:
     contrast: float             # 对比度
     warmth: float               # 色温
     saturation: float           # 饱和度
-    brightness: float           # 亮度
+    brightness: float           # 颜文字和文字的亮度
+    brightness_floor: float     # 背景压暗的下限 (picture_level)
 
     # 域变换 (Domain transforms — kwargs 可包含动画规格)
     domain_transforms: list[dict]   # 变换链 [{"type": "kaleidoscope", "segments": 6}, ...]
@@ -329,7 +336,7 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
         │
         ▼
   Engine.render_frame(effect, sprites, params)
-  └── PostFX → bg_fill(buffer, ...) → brightness → buffer_to_image
+  └── PostFX → bg_fill(buffer, ...) → buffer_to_image → brightness
         │
         ▼
   PIL Image / GIF

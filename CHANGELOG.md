@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+Quiet emotions can be seen. Seeds from 0.9.1 keep their scene, but dark ones are brighter.
+
+### Changed
+
+- Quiet emotions such as `calm`, `sadness` and `apathy` no longer come out almost black. They are still darker than lively ones, but no picture is dimmed below a level where its pattern shows, and scenes that are too dark to begin with are brightened up to three times. Dark pictures of lively emotions get the same lower limit; pictures that were bright enough look the same.
+
+### Fixed
+
+- Almost flat backgrounds in one strong color keep their brightness when their pattern is stretched. A few seeds turned into a loud red or green field.
+
 ## 0.9.1 - 2026-12-24
 
 A newer bundled font. Most seeds from 0.9.0 render the same scene with slightly redrawn faces.
