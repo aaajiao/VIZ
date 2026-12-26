@@ -162,6 +162,7 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 | `particles` | string | 覆盖粒子字符集 |
 | `kaomoji_moods` | list[string] | 覆盖颜文字情绪池（从 `kaomoji_moods` 列表选择） |
 | `decoration_chars` | list[string] | 覆盖装饰字符。只有 `corners`、`edges`、`scattered`、`minimal` 会画它们；没指定 `decoration` 时自动从中选一种 |
+| `ambient_words` | object | 散落在画面里的淡色小字，按情绪分组：`{"positive": [...], "neutral": [...], "negative": [...]}`。只用和当前情绪对应的一组（valence 大于 0.2 是 `positive`，小于 -0.2 是 `negative`，其余是 `neutral`），每张图由 seed 决定画 0 到 2 个 |
 
 `vocabulary` 可以单独使用，不需要 `headline` 等文本。不认识的字段名和情绪名会写进 `warnings`。不传 `vocabulary` 时，文法系统自动选择视觉词汇。
 

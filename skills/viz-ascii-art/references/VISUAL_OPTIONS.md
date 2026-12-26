@@ -90,6 +90,7 @@ Emotion drives all visual choices by default. Override via `vocabulary` field:
 | `particles` | string | Override particle charset |
 | `kaomoji_moods` | list[str] | Override kaomoji mood pool |
 | `decoration_chars` | list[str] | Override decoration characters. Drawn by `corners`, `edges`, `scattered` and `minimal`; without a `decoration` one of these is picked |
+| `ambient_words` | object | Faint small words scattered over the picture, grouped by mood: `{"positive": [...], "neutral": [...], "negative": [...]}`. Only the group that fits the emotion is used (`positive` above valence 0.2, `negative` below -0.2, else `neutral`), and the seed draws 0 to 2 words from it |
 
 `vocabulary` works without any text fields. Unknown keys and moods are listed in `warnings`.
 
