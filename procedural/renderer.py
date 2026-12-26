@@ -55,6 +55,7 @@ except ImportError:
 __all__ = [
     "buffer_to_image",
     "lift_levels",
+    "picture_level",
     "upscale_image",
 ]
 
@@ -189,6 +190,19 @@ def buffer_to_image(
     return img
 
 
+def picture_level(image: Image.Image) -> float:
+    """
+    整幅画面有多亮 (0-1) - How bright the whole picture is
+
+    取最亮通道的均方根：亮的部分占的比重大，所以一小块亮色配黑底不算太暗；
+    按通道看，深蓝色的画面也不会因为蓝色对亮度贡献小而被当成黑的。
+    The root mean square of the strongest channel. Bright parts weigh more, so a
+    bright shape on black does not count as too dark, and looking at channels keeps
+    a deep blue picture from counting as black.
+    """
+    return max(ImageStat.Stat(image).rms) / 255
+
+
 # 画面明暗的最小标准差 (0-255)，和最多放大几倍
 # Smallest standard deviation of the picture's brightness, and the most it is amplified
 _MIN_SPREAD = 10.0
@@ -216,15 +230,20 @@ def lift_levels(image: Image.Image, loss: float = 1.0) -> Image.Image:
     # 看变化最大的通道：蓝色对亮度的贡献很小，只看亮度会把清楚的蓝色画面当成全平的
     # Use the channel that varies most. Blue adds little to brightness, so a clear
     # blue picture would otherwise count as flat and be washed out
-    spread = max(ImageStat.Stat(image).stddev)
+    stat = ImageStat.Stat(image)
+    spread = max(stat.stddev)
     target = _MIN_SPREAD / max(0.1, loss)
     if spread >= target or spread < 0.05:
         return image
     gain = min(_MAX_GAIN, target / spread)
-    luma = ImageStat.Stat(image.convert("L"))
-    dark = max(0.0, luma.mean[0] - luma.stddev[0])
-    curve = [max(0, min(255, round(dark + (v - dark) * gain))) for v in range(256)]
-    return image.point(curve * 3)
+    # 每个通道守住自己的暗部：共用一个的话，单色画面里最强的通道会整体变亮，成为一片艳色
+    # Each channel keeps its own dark end. With a shared one, the strongest channel of
+    # a single-colored picture would rise as a whole and turn it into a loud field
+    curves = []
+    for mean, stddev in zip(stat.mean, stat.stddev):
+        dark = max(0.0, mean - stddev)
+        curves += [max(0, min(255, round(dark + (v - dark) * gain))) for v in range(256)]
+    return image.point(curves)
 
 
 def upscale_image(image: Image.Image, target_size: tuple[int, int]) -> Image.Image:
