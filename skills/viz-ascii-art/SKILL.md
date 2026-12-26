@@ -67,7 +67,7 @@ A still image takes about a second. An animation at 1080x1080 takes 0.5-1 s per 
 
 `path` is absolute. A GIF entry also has `duration` and `fps`. `emotion` is `null` when `vad` or the text set the mood; `vad` is always the vector that was used. A `.json` with the same name is saved next to each image: `viz generate --input <that file> --output-dir <dir>` draws the same image again.
 
-**Success with warnings** (exit code 0). Read them: they name the inputs that were changed or ignored. Not listed: `body` next to `emotion` or `vad`, and animation params such as `speed`, which only show in a GIF or MP4:
+**Success with warnings** (exit code 0). Read them: they name the inputs that were changed or ignored. Not listed: `body` next to `emotion` or `vad`, `ambient_words` that the seed did not draw, and animation params such as `speed`, which only show in a GIF or MP4:
 ```json
 {"status":"ok","results":[...],"warnings":["duration clamped from 100.0 to 30.0 (range 0.1-30.0)","unknown input fields ignored: ['colour']"]}
 ```
