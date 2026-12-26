@@ -103,8 +103,8 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 | New effect variant | `procedural/effects/variants.py` -> VARIANT_REGISTRY dict |
 | Composition mode | `viz.py` -> `_VALID_COMPOSITION_MODES` + `procedural/flexible/grammar.py` -> `_choose_composition_mode()` |
 | New layout/decoration/blend mode | `viz.py` -> `_VALID_LAYOUTS` / `_VALID_DECORATIONS` / `_VALID_BLEND_MODES` (capabilities, argparse, validation auto-sync) |
-| New input field | `viz.py` -> `_INPUT_SCHEMA` + CLI option, `lib/content.py` -> `make_content()`; document it in `docs/ai-integration.md`, `SKILL.md` and `VISUAL_OPTIONS.md` |
-| Names, parameters, defaults and ranges in the docs | `skills/viz-ascii-art/references/`: the only written copy. `docs/` explains how things work and links to it; `TestDocs` in `tests/test_overrides.py` checks every table against the code |
+| New input field | `viz.py` -> `_INPUT_SCHEMA` + CLI option + `_SAME_NAME_ARGS` (or `_merge_cli_args()` when the value needs parsing; without it the option is silently ignored), `lib/content.py` -> `make_content()`, `tests/test_overrides.py` -> `_OPTIONS`; document it in `docs/ai-integration.md`, `SKILL.md` and `VISUAL_OPTIONS.md` |
+| Names, parameters, defaults and ranges in the docs | `skills/viz-ascii-art/references/`: the only written copy. `docs/` explains how things work and links to it; `TestDocs` in `tests/test_overrides.py` checks most of the tables against the code, but not their descriptions |
 | Background fill logic | `procedural/bg_fill.py` -> `bg_fill()` |
 | Background fill grammar | `procedural/flexible/grammar.py` -> `_choose_bg_fill_spec()` |
 
@@ -145,7 +145,7 @@ Release:
    - **API**: `_INPUT_SCHEMA`, `_CONVERT_INPUT_SCHEMA`, `_CONVERT_OPTIONS`, `output_schema` and the `--help` texts in `viz.py`; `docs/ai-integration.md` and the other guides in `docs/`; the docstrings of `FlexiblePipeline` and `Engine`.
    - **Skill**: `skills/viz-ascii-art/SKILL.md` and its `references/`.
    - Then set the version that `README.md`, `SKILL.md` and `docs/ai-integration.md` say they describe. Do this last: it states that the file was checked.
-4. Run the full test suite. It fails when one of these files names another version, when an input field, option, default or range is missing from the docs, when an example does not run, or when a README picture is not what its command renders.
+4. Run the full test suite, on Linux if you can: the README pictures are compared only there. It fails when `README.md`, `SKILL.md` or `docs/ai-integration.md` names another version, when an input field is missing from the docs, when a default or limit in the output settings is missing or wrong, when a parameter default in the skill's tables differs from the code, when a JSON input example in those three files or the skill's `references/` does not run, or when a README picture clearly differs from what its command renders. It does not run the other `viz ...` command lines in the docs and does not check descriptions: do that yourself.
 5. Land all of it on `main`, then `git tag vX.Y.Z` + `git push origin vX.Y.Z`.
 
 The `v*` tag triggers `.github/workflows/release.yml`: check that the tag matches the version and that the changelog has an entry -> run `test.yml`, which also builds once -> publish those files to PyPI -> create the GitHub Release with the same files and the changelog entry as its text.

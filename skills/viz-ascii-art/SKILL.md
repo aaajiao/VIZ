@@ -9,7 +9,7 @@ AI handles intent, data, and emotion; VIZ renders ASCII art.
 
 ## Setup
 
-This skill describes VIZ 0.10.0. Run `viz --version` first: it must print that version or a newer one. If `viz` is missing, install the PyPI package `aaajiao-viz` (the package named `viz` is an unrelated project):
+This skill describes VIZ 0.10.1. Run `viz --version` first: it must print that version or a newer one. If `viz` is missing, install the PyPI package `aaajiao-viz` (the package named `viz` is an unrelated project):
 
 ```bash
 uv tool install --python 3.15 aaajiao-viz
@@ -17,7 +17,7 @@ uv tool install --python 3.15 aaajiao-viz
 pipx install --python python3.15 aaajiao-viz
 ```
 
-Upgrade with `uv tool upgrade --python 3.15 aaajiao-viz`. VIZ needs Python 3.15 or newer. On an older one, plain `pip install` gives you 0.8.0 without an error, and that version silently ignores newer fields such as `char_size`.
+Upgrade with `uv tool upgrade --python 3.15 aaajiao-viz`, or with `pipx reinstall --python python3.15 aaajiao-viz` if it was installed with pipx. VIZ needs Python 3.15 or newer. On an older one, plain `pip install` gives you 0.8.0 without an error, and that version silently ignores newer fields such as `char_size`.
 
 In a checkout of the VIZ repository, use `uv run --locked viz` after `uv sync --locked --extra dev`.
 
@@ -40,7 +40,7 @@ The quoted `'EOF'` passes every character unchanged. `echo '<JSON>' | viz genera
 | `emotion` | string | One of 34 emotions (run `viz capabilities` to list). Unknown names are errors |
 | `headline` | string | Main text overlay |
 | `metrics` | list[str] | Data lines, the first 4 are drawn |
-| `body` | string | Never drawn. Read together with `headline` to infer the emotion when `emotion` and `vad` are absent, otherwise unused |
+| `body` | string | Never drawn. Read together with `headline` to infer the emotion when `emotion` and `vad` are absent. Next to `emotion` or `vad` its only effect is that the current time is drawn (see `timestamp`), so leave it out |
 | `title` | string | Title overlay |
 | `timestamp` | string / null | Small date line. With `headline`, `metrics` or `body` the current time is drawn unless you give your own text; `null` leaves it out |
 | `vad` | str/list | Direct VAD vector `[V,A,D]` each -1 to +1, wins over `emotion` |
@@ -67,7 +67,7 @@ A still image takes about a second. An animation at 1080x1080 takes 0.5-1 s per 
 
 `path` is absolute. A GIF entry also has `duration` and `fps`. `emotion` is `null` when `vad` or the text set the mood; `vad` is always the vector that was used. A `.json` with the same name is saved next to each image: `viz generate --input <that file> --output-dir <dir>` draws the same image again.
 
-**Success with warnings** (exit code 0). Read them: they name the inputs that were changed or ignored. Not listed: `body` next to `emotion` or `vad`, `ambient_words` that the seed did not draw, and animation params such as `speed`, which only show in a GIF or MP4:
+**Success with warnings** (exit code 0). Read them: they name the inputs that were changed or ignored. Not listed: `body` next to `emotion` or `vad`, `ambient_words` that were not drawn (the seed skipped them, their group does not fit the emotion, or the group is not named exactly `positive`, `neutral` or `negative`), and animation params such as `speed`, which only show in a GIF or MP4:
 ```json
 {"status":"ok","results":[...],"warnings":["duration clamped from 100.0 to 30.0 (range 0.1-30.0)","unknown input fields ignored: ['colour']"]}
 ```
@@ -81,7 +81,7 @@ When `message` is only `Invalid override values`, an extra `errors` list says wh
 
 Always check **both** exit code and `status` field. stdout is a single JSON object; progress goes to stderr.
 
-If the command feeding the pipe is slow (over 3 seconds before its first byte), add `--input -` so VIZ waits for it. With CLI options only and nothing piped in, end the command with `</dev/null`: otherwise VIZ may wait 3 seconds for stdin and warn `stdin ignored`. Do not add `--input -` then, it would wait forever.
+If the command feeding the pipe is slow (over 3 seconds before its first byte), add `--input -` so VIZ waits for it. With CLI options only and nothing piped in, end the command with `</dev/null`: otherwise VIZ may wait 3 seconds for stdin and warn `stdin ignored`. Do not add `--input -` then: with `</dev/null` it is an error (the input is empty), without it VIZ may wait forever.
 
 ### Turn a Picture into ASCII Art
 

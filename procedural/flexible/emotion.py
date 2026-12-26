@@ -86,7 +86,7 @@ class EmotionVector:
 
     def slerp(self, other: EmotionVector, t: float) -> EmotionVector:
         """
-        球面线性插值：方向沿球面走，长度线性过渡
+        球面线性插值：方向沿球面走，长度线性过渡；超出 [-1, 1] 的分量会被截断
         """
         length0, length1 = self.magnitude(), other.magnitude()
         if length0 < 1e-10 or length1 < 1e-10:
@@ -122,10 +122,10 @@ class EmotionVector:
 
         映射逻辑:
             - valence  → 色温 (冷色到暖色)
-            - arousal  → 能量, 频率, 速度
+            - arousal  → 能量, 频率, 速度, 动画幅度
             - dominance → 结构性, 复杂度, 密度, 对比度 (取绝对值)
-            - |valence| → 饱和度 (极端情绪更鲜艳)
-            - 交叉项   → 湍流度, 动画幅度
+            - |valence| 为主, |arousal| 为辅 → 饱和度 (极端情绪更鲜艳)
+            - 交叉项   → 亮度, 湍流度
         """
         v, a, d = self.valence, self.arousal, self.dominance
 

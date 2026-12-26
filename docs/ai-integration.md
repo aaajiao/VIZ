@@ -8,7 +8,7 @@ VIZ 是面向 AI 的 ASCII 艺术可视化后端。AI 负责理解用户意图�
 用户请求 → AI 分析 → 构造 JSON → echo '...' | viz generate --output-dir ./runs/job → stdout JSON
 ```
 
-本文对应 VIZ 0.10.0，先用 `viz --version` 看一下装的是哪个版本。安装方法见 [README](../README.md#install)。在仓库里不安装时，用 `uv run --locked viz` 代替 `viz`。
+本文对应 VIZ 0.10.1，先用 `viz --version` 看一下装的是哪个版本。安装方法见 [README](../README.md#install)。在仓库里不安装时，用 `uv run --locked viz` 代替 `viz`。
 
 ---
 
@@ -66,7 +66,7 @@ echo '{"emotion":"panic","video":true}' | viz generate --output-dir ./runs/panic
 | `gradient` | string | ASCII 字符梯度 |
 | `char_size` | int | 用看得清的字符画背景，见 [VISUAL_OPTIONS.md](../skills/viz-ascii-art/references/VISUAL_OPTIONS.md#readable-characters)。不给时每个字符是一个色块 |
 | `color_scheme` | string | 颜色方案名称（`heat` / `rainbow` / `cool` / `matrix` / `plasma` / `ocean` / `fire`），对所有效果和背景填充都生效。`default` 等于不指定：用 seed 生成的调色板 |
-| `palette` | list[[r,g,b]] | 自定义调色盘（2+ 个 RGB 三元组 0-255），覆盖 `color_scheme` |
+| `palette` | list[[r,g,b]] | 自定义调色盘（2+ 个 RGB 三元组，0-255 的整数），覆盖 `color_scheme` |
 | `overlay` | object / string | 叠加效果：`{"effect":"wave","blend":"SCREEN","mix":0.3}`，或只写效果名 |
 | `blend_mode` / `overlay_mix` | string / float | 同 `overlay` 里的 `blend` / `mix`，可以单独给 |
 | `vocabulary` | object | 换掉粒子、颜文字心情、装饰字符和小字，见[视觉词汇覆盖](#视觉词汇覆盖-vocabulary-overrides) |
@@ -128,7 +128,7 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 | `variants` | int | 生成几张图，种子依次加 1 |
 | `width` / `height` | int | 输出尺寸（像素） |
 
-默认值、范围和文字的长度上限见 [VISUAL_OPTIONS.md](../skills/viz-ascii-art/references/VISUAL_OPTIONS.md#output-settings)。超出范围的数字会移到最近的边界，过长的文字会截断，都写进 `warnings`。
+默认值、范围和文字的长度上限见 [VISUAL_OPTIONS.md](../skills/viz-ascii-art/references/VISUAL_OPTIONS.md#output-settings)。超出范围的数字会移到最近的边界，该给整数却给了小数时去掉小数部分，过长的文字会截断，都写进 `warnings`。
 
 ---
 
@@ -157,7 +157,7 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 
 ## 视觉词汇覆盖 (Vocabulary Overrides)
 
-默认由情绪决定颜文字的心情，由 seed 决定粒子和装饰字符。想让它们贴合主题，用 `vocabulary` 字段覆盖任意部分：
+默认由情绪决定颜文字的心情；粒子和装饰字符按 seed 随机选，情绪影响选到各类字符的概率，所以同一个 seed 换了情绪，字符也可能不同。想让它们贴合主题，用 `vocabulary` 字段覆盖任意部分：
 
 ```json
 {"emotion": "euphoria", "vocabulary": {"particles": "$€¥₿↑↓", "kaomoji_moods": ["euphoria", "excitement"]}}
@@ -170,7 +170,7 @@ VIZ v0.8+ 采用程序化生成架构：每个 seed 产生独一无二的调色�
 | `decoration_chars` | list[string] | 覆盖装饰字符。只有 `corners`、`edges`、`scattered`、`minimal` 会画它们；没指定 `decoration` 时自动从中选一种 |
 | `ambient_words` | object | 散落在画面里的淡色小字，按情绪分组：`{"positive": [...], "neutral": [...], "negative": [...]}`。只用和当前情绪对应的一组（valence 大于 0.2 是 `positive`，小于 -0.2 是 `negative`，其余是 `neutral`），每张图由 seed 决定画 0 到 2 个 |
 
-`vocabulary` 可以单独使用，不需要 `headline` 等文本。不认识的字段名和情绪名会写进 `warnings`。不传 `vocabulary` 时，文法系统自动选择视觉词汇。
+`vocabulary` 可以单独使用，不需要 `headline` 等文本。不认识的字段名和 `kaomoji_moods` 会写进 `warnings`，`ambient_words` 里写错的组名不会。不传 `vocabulary` 时，文法系统自动选择视觉词汇。
 
 ---
 
@@ -306,7 +306,7 @@ AI 可随时查询 VIZ 的完整能力：
 viz capabilities --format json
 ```
 
-返回版本号、所有情绪和 VAD 值、风格预设、效果、每个效果的参数和默认值（`effect_params`）、文字参数的可选值（`effect_param_choices`）、变体、变换、后处理、遮罩、合成模式、混合模式、配色方案、布局、装饰、梯度、颜文字情绪、`convert` 的字符集（`charsets_convert`）、输入字段（`input_schema`）和输出格式（`output_schema`）。0.10.0 之后的版本还有 `convert` 的输入字段（`input_schema_convert`）和选项（`options_convert`）。
+返回版本号、所有情绪和 VAD 值、风格预设、效果、每个效果的参数和默认值（`effect_params`）、文字参数的可选值（`effect_param_choices`）、变体、变换、后处理、遮罩、合成模式、混合模式、配色方案、布局、装饰、梯度、颜文字情绪、输入字段（`input_schema`）、输出格式（`output_schema`），以及 `convert` 的字符集（`charsets_convert`）、输入字段（`input_schema_convert`）和选项（`options_convert`）。
 
 变换、后处理和遮罩只列名称，参数见 [COMPOSITION.md](../skills/viz-ascii-art/references/COMPOSITION.md)；参数名写错时，错误信息的 `errors` 里也会列出可用的参数。
 
@@ -340,7 +340,7 @@ viz generate --emotion panic --headline "CRASH" --video --seed 42 --output-dir .
 | `--input -` | 一直等 stdin 读完，适合上游要跑很久的管道 |
 | `--input file.json` | 从文件读，不碰 stdin |
 
-只用 CLI 参数、没有接管道时，命令末尾加 `</dev/null`，可以省掉那 3 秒等待。这时不要加 `--input -`，它会一直等下去。
+只用 CLI 参数、没有接管道时，命令末尾加 `</dev/null`，可以省掉那 3 秒等待。这时不要加 `--input -`：有 `</dev/null` 时它会报错（输入是空的），没有时可能一直等下去。
 
 ---
 

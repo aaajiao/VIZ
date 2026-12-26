@@ -79,7 +79,7 @@ After the upscale VIZ also applies one `sharpen` / `blur` / `detail` / `none` fi
 
 Control how two effects blend across different regions. The main `effect` fills the top, the left, the top-left, the centre or the inside of the shape. The second effect fills the rest; choose it with `overlay`, otherwise the seed picks one. `invert` swaps the two (`radial` and `sdf` only). With `noise`, a higher `threshold` leaves more of the main effect: 0.3 is nearly all overlay, 0.7 nearly all main effect.
 
-`mask` alone is enough: it switches to masked composition. Give it as `"radial:radius=0.3"` or `{"type": "radial", "radius": 0.3}`; parameters left out use the defaults below, except `softness`: left out, the edge is about twice as wide as with the listed value. `softness` sets how gradual the edge is. 0.05 is a hard edge. A split blends about 3% of the picture at 0.1, 12% at 0.2 and 30% at 0.3; the other masks blend more. At 0.5 the two effects mix almost everywhere. `anim_speed` moves the boundary in a GIF or video (grammar uses up to 2.0).
+`mask` alone is enough: it switches to masked composition. Give it as `"radial:radius=0.3"` or `{"type": "radial", "radius": 0.3}`; parameters left out use the defaults below, except `softness`: left out, the edge is about twice as wide as with the listed value, and for `sdf` it is about as soft as with 0.1 instead of hard. `softness` sets how gradual the edge is. 0.05 is a hard edge. A split blends about 3% of the picture at 0.1, 12% at 0.2 and 30% at 0.3; the other masks blend more. At 0.5 the two effects mix almost everywhere. `anim_speed` moves the boundary in a GIF or video (grammar uses up to 2.0).
 
 | Mask | Description | Params | Animation |
 |------|-------------|--------|-----------|
@@ -147,7 +147,7 @@ After the main render, a second pass draws a dim texture behind the characters. 
 
 ## Director Mode (precise control)
 
-**Delegate mode** (default): omit composition fields and the seed picks transforms, PostFX, masks and variants at random. The emotion only affects how strong and how animated some of them are, so set these fields yourself when the look matters.
+**Delegate mode** (default): omit composition fields and the seed picks transforms, PostFX, masks and variants at random. The emotion hardly steers them: it only changes how often there is a second effect (and with it a mask), and how often and how fast these layers move in a GIF or video. Set these fields yourself when the look matters.
 
 **Director mode**: specify any subset of fields. Each one you give replaces the random choice; the others are still picked by the seed.
 

@@ -1076,7 +1076,8 @@ def cmd_convert(args):
         content = make_content({k: overlay_input[k] for k in fields if k in overlay_input})
         warnings.extend(content["_warnings"])
         overlay_data = {k: content[k] for k in fields if overlay_input.get(k)}
-        if any(overlay_data.values()):
+        lines = [overlay_data.get("headline"), overlay_data.get("timestamp"), *overlay_data.get("metrics", [])]
+        if any(line and line.strip() for line in lines):
             ascii_image = add_market_overlay(ascii_image, overlay_data, warnings=warnings)
 
     # Save

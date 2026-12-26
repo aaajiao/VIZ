@@ -26,7 +26,7 @@ from procedural.effects.variants import VARIANT_REGISTRY
 from procedural.flexible import FlexiblePipeline
 from procedural.flexible.cppn import CPPNEffect
 from procedural.flexible.emotion import VAD_ANCHORS, find_emotion_words, text_to_emotion
-from procedural.flexible.grammar import COMPOSITION_MASKS, VisualGrammar
+from procedural.flexible.grammar import COMPOSITION_MASKS, MAX_DRAWN_METRICS, VisualGrammar
 from procedural.flexible.modulator import modulate_visual_params
 from procedural.masks import MASK_PARAMS, MASK_REGISTRY
 from procedural.palette import COLOR_SCHEMES
@@ -651,14 +651,16 @@ class TestConvert:
         Image.linear_gradient("L").save(source)
         ignored = tmp_path / "ignored.json"
         ignored.write_text(json.dumps({"emotion": "joy", "headline": ""}))
+        blank = tmp_path / "blank.json"
+        blank.write_text(json.dumps({"headline": " ", "metrics": ["", " "], "timestamp": " "}))
         images = []
-        for args in ([], ["--input", str(ignored)]):
+        for args in ([], ["--input", str(blank)], ["--input", str(ignored)]):
             viz_cli.main(["convert", str(source), "--output-dir", str(tmp_path), *args])
             output = json.loads(capsys.readouterr().out)
             with Image.open(output["path"]) as img:
                 images.append(img.tobytes())
         assert "['emotion']" in output["warnings"][0]
-        assert images[0] == images[1]
+        assert images[0] == images[1] == images[2]
 
     def test_overlay_draws_text(self):
         plain = add_market_overlay(Image.new("RGB", (400, 200)), {})
@@ -939,6 +941,7 @@ class TestDocs:
         rows = {tuple(names(row[0])): row[1:3] for row in table(text)}
         assert rows.pop(("seed",)) == ["random", "any integer"]
         assert rows.pop(("video",))[0] == rows.pop(("mp4",))[0] == "false"
+        assert set(rows) == {("width", "height"), ("duration",), ("fps",), ("variants",)}
         for fields, (default, span) in rows.items():
             low, high = map(float, span.split("-"))
             for field in fields:
@@ -947,6 +950,11 @@ class TestDocs:
                 assert make_content({field: 0})[field] == low, field
                 assert make_content({field: 10**6})[field] == high, field
                 assert f"({span}, default {default})" in viz_cli._INPUT_SCHEMA[field], field
+        span = table(section(reference("VISUAL_OPTIONS"), "Readable Characters"))[0][1]
+        assert [make_content({"char_size": n})["char_size"] for n in (0, 10**6)] == [*map(int, span.split("-"))]
+        assert f"({span}, " in viz_cli._INPUT_SCHEMA["char_size"]
+        assert f"the first {MAX_DRAWN_METRICS} are drawn" in text
+        assert f"the first {MAX_DRAWN_METRICS} are drawn" in viz_cli._INPUT_SCHEMA["metrics"]
         limits = re.findall(r"(\d+) (?:characters )?for (?:each of the )?`(\w+)`", text)
         assert {name for _, name in limits} == {"headline", "title", "body", "metrics"}
         for limit, name in limits:
@@ -961,6 +969,7 @@ class TestDocs:
         options = parser_options("generate")
         fields = {name: "--" + name.replace("_", "-") for name in viz_cli._INPUT_SCHEMA}
         without = {name for name, option in fields.items() if option not in options}
+        assert options - set(fields.values()) == {"--text", "--input", "--output-dir"}
         text = doc("docs/ai-integration.md").split("| JSON 字段 | CLI |")[1].split("\n\n")[0]
         rows = dict(line.strip("| ").split(" | ") for line in text.splitlines()[2:])
         assert rows.pop("`body`") == "`--text`" and "--text" in options
@@ -993,6 +1002,8 @@ class TestDocs:
         wrong = cli(capsys, tmp_path, {"layout": "nope"})
         assert set(fine) == set(schema["generate"])
         assert set(wrong) == set(schema["error"])
+        listed = re.search(r"\{(.*?)\}", schema["generate"]["results"])[1].split(", ")
+        assert set(fine["results"][0]) <= set(listed)
         for path in ("docs/ai-integration.md", "skills/viz-ascii-art/SKILL.md"):
             assert {"warnings", "errors", "message"} <= set(names(doc(path))), path
 

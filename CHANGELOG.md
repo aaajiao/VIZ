@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.10.1 - 2026-12-26
+
 The API reports more mistakes, and its docs and the agent skill were checked line by line against the code. Pictures from `generate` do not change.
 
 ### Added
@@ -14,12 +16,12 @@ The API reports more mistakes, and its docs and the agent skill were checked lin
 ### Changed
 
 - An animated transform parameter with an unknown `mode` or key is an error. A misspelt mode used to run as `oscillate`.
-- A fraction given for a whole number (`seed`, `fps`, `width`, `height`, `variants`, `char_size`) and palette values outside 0-255 are listed in `warnings`. They were changed silently.
+- A fraction given for a whole number (`seed`, `fps`, `width`, `height`, `variants`, `char_size`) and palette values that are not whole numbers from 0 to 255 are listed in `warnings`. They were changed silently.
 
 ### Fixed
 
-- `convert` no longer draws an empty dark bar when the input JSON has none of the fields it reads.
-- `EmotionVector.slerp()` returns the start and end emotions at 0 and 1, and an emotion interpolated with itself stays the same.
+- `convert` no longer draws an empty dark bar when the input JSON has no text for it.
+- `EmotionVector.slerp()` moves the strength evenly from one emotion to the other, and an emotion interpolated with itself stays the same.
 - Docs: examples that failed as written, wrong units, formulas and parameter meanings, and the settings of `FlexiblePipeline` and `Engine`.
 
 ## 0.10.0 - 2026-12-26

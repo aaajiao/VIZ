@@ -12,11 +12,11 @@ VIZ picks an effect at random per seed. Override it with the `effect` field:
 
 `params` go to that effect and win over `variant` values. A name the effect does not read is ignored with a warning. Without `effect`, VIZ picks one that reads the given params. `viz capabilities` lists all names and defaults under `effect_params`.
 
-Ranges cover what VIZ picks on its own. They are a guide, not a limit, except that `mod_xor.layers` and `wobbly.iterations` stop at 3.
+Ranges cover what VIZ picks on its own. They are a guide, not a limit, except that `mod_xor.layers` and `wobbly.iterations` stop at 3, and `flame.intensity` above 3 looks the same as 3.
 
 A parameter you leave out is usually picked per seed, not set to its default. `Default` is a neutral value: pass it yourself when you need it. For a fully fixed effect, pass every parameter in its table.
 
-Some patterns are measured in cells of about 6.75 px, so a smaller image shows fewer and larger details, not the same picture: `wave`, `wobbly`, `mod_xor`, `ten_print`, `game_of_life`, the sensors of `slime_dish`, the `noise` mask, `scanlines` and `pixelate`. Check these at the final size.
+Some patterns are measured in cells of about 6.75 px, so a smaller image shows fewer and larger details, not the same picture: `wave`, `wobbly`, `mod_xor`, `ten_print`, `game_of_life`, the grains of `sand_game`, the tongues of `flame`, the sensors of `slime_dish`, the `noise` mask, the outlines of `edge_detect`, `scanlines` and `pixelate`. Check these at the final size.
 
 ## Effects
 
@@ -255,7 +255,7 @@ Best for: Mathematical, abstract, high-energy visuals
 
 **3D rotating wireframe cube via SDF edge rendering with perspective**
 
-It turns only in a GIF or MP4. A PNG always shows the starting pose, face-on: two nested squares.
+It turns only in a GIF or MP4. A PNG always shows the starting pose, face-on: two nested squares, with displaced corners if `vertex_noise` is above 0. At the default `scale` and `edge_thickness` the two merge into one thick frame; `scale` 0.6 with `edge_thickness` 0.01 keeps them apart.
 
 Best for: Geometric, tech aesthetics, structured moods
 
@@ -290,7 +290,7 @@ Best for: Psychedelic, hypnotic, colorful aesthetics
 | arms | 3 | 1-8 | Number of spiral arms |
 | tightness | 0.5 | 0.1-2.0 | Spiral compression |
 | speed | 1.0 | 0.1-7.0 | Animation speed |
-| chroma_offset | 0.1 | 0.0-0.3 | Distance between the three copies: larger blurs the arms. Colors come from the palette, so there are no RGB fringes |
+| chroma_offset | 0.1 | 0.0-0.3 | Distance between the three copies. 0 gives one sharp spiral. The copies line up again about every 0.1 / `tightness`, so larger is not always blurrier: at `tightness` 0.5, 0.07 blurs the arms and 0.2 is nearly sharp again. Colors come from the palette, so there are no RGB fringes |
 | distortion | 0.0 | 0.0-1.0 | Polar noise distortion |
 | multi_center | 1 | 1-4 | Number of spiral centers |
 

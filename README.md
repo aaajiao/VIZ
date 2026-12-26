@@ -10,7 +10,7 @@ PNG/GIF/MP4 ASCII art. Variable resolution (default 1080x1080, up to 3840px), cu
   <img src="https://raw.githubusercontent.com/aaajiao/VIZ/main/assets/example-panic.gif" width="49%" alt="Panic, animated: dark blue circles with alarmed kaomoji that change color" />
 </p>
 
-Both come from an emotion and a seed, with VIZ 0.10.0:
+Both come from an emotion and a seed, with VIZ 0.10.1:
 
 ```bash
 viz generate --emotion joy --seed 3 --output-dir ./runs/joy
@@ -182,7 +182,7 @@ stdout is one JSON object. Progress goes to stderr. `generate` prints:
 {"status": "ok", "results": [{"path": "/tmp/viz_out/viz_20260203_120000_s42.png", "seed": 42, "format": "png"}], "emotion": "euphoria", "vad": [0.9, 0.85, 0.6], "resolution": [1080, 1080]}
 ```
 
-`vad` is the emotion vector that was used. A `warnings` list is added when an input was changed or ignored. Every error exits with code 1 and prints `{"status": "error", "message": "..."}`, with an `errors` list when option names or parameters are wrong.
+`vad` is the emotion vector that was used. A `warnings` list is added when an input was changed or ignored. Every error exits with code 1 and prints `{"status": "error", "message": "..."}`. When `message` is only `Invalid override values`, an `errors` list says what is wrong, one entry per mistake.
 
 `generate` also saves a `.json` with the same name next to each image. Replay it with the same VIZ version to get the same bytes back:
 
@@ -257,7 +257,7 @@ uv run --locked viz --help
 
 The build command creates an sdist and then builds the wheel from that sdist. `--no-isolation` uses the build frontend, setuptools and wheel versions installed from the lockfile; the backend versions are also pinned in `pyproject.toml`. GitHub runs the tests on Linux, macOS and Windows and builds the package, but only for a release, so run the tests locally before merging.
 
-For a clean rebuild, close any process using the old environment, remove the generated `.venv/` directory, and run `uv sync --locked --extra dev` again. For an isolated check without replacing `.venv/`, set `UV_PROJECT_ENVIRONMENT` to an empty directory outside the checkout before running the commands above. Use `uv run` for project commands, or activate `.venv` before running the bare `python3` examples in the detailed documentation.
+For a clean rebuild, close any process using the old environment, remove the generated `.venv/` directory, and run `uv sync --locked --extra dev` again. For an isolated check without replacing `.venv/`, set `UV_PROJECT_ENVIRONMENT` to an empty directory outside the checkout before running the commands above. Use `uv run` for project commands, or activate `.venv` before running the bare `viz` examples in the detailed documentation.
 
 The Dev Container uses the same setup through `.devcontainer/setup.sh`: it installs the pinned uv release when needed, syncs the lockfile into `.venv`, and installs system FFmpeg. VS Code uses `.venv/bin/python` with Pylance. Nothing is installed into the global Python environment.
 

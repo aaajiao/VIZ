@@ -185,9 +185,9 @@ v0.8.0 Grammar 采用近均匀随机生成。效果、变换、后处理、蒙�
   x 73 ASCII 梯度
   x 8 装饰风格
   x 13 bg_fill effect（含变体 + 连续参数）
-  x ~20 bg_fill transform 组合
-  x 7 bg_fill postfx
-  x 6 bg_fill mask
+  x 46 种 bg_fill 变换组合（0-2 个）
+  x 8 种 bg_fill PostFX 选择（含不用）
+  x 7 种 bg_fill 遮罩选择（含不用）
   x 程序化调色板（每 seed 独特 16 色）
 ≈ 连续无限的视觉空间
 ```

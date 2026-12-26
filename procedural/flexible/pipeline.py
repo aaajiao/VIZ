@@ -176,7 +176,8 @@ class FlexiblePipeline:
                 mask_params         遮罩参数，键名带 mask_ 前缀 ({"mask_radius": 0.3})
 
         这里不校验 overrides：不认识的键被忽略，不会有警告；校验只在 viz.py 里。
-        没有 style 键，要用 procedural.style_presets.resolve_style(name, seed, overrides) 展开。
+        没有 style 键。procedural.style_presets.resolve_style(name, seed, overrides) 只返回风格补上的几项，
+        要和自己的合并: overrides={**overrides, **resolve_style(name, seed, overrides)}，seed 用这张图的种子。
 
         返回:
             PIL Image

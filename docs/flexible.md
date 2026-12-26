@@ -53,12 +53,12 @@ ev = text_to_emotion("市场暴跌 恐慌蔓延")
 
 ### to_visual_params()
 
-将 VAD 向量映射为连续视觉参数。管线只读下面这些，加上 V、A、D 本身：
+将 VAD 向量映射为连续视觉参数。影响画面的只有下面这些，加上 V 和 A 本身（D 只通过 `structure`、`brightness` 和 `intensity` 起作用）：
 
 | 参数 | 映射关系 | 用在哪里 |
 |------|----------|----------|
 | `warmth` | valence 越高越暖 | 调色板 |
-| `saturation` | 主要看 valence 的绝对值，arousal 的绝对值辅助 | 背景颜色 |
+| `saturation` | 主要看 valence 的绝对值，arousal 的绝对值辅助 | 低于 0.6 时背景再暗一点（最多约 12%）；颜色上只有 `cppn` 用它，其他效果按调色板上色 |
 | `brightness` | arousal 主导，valence、dominance 辅助：越安静越暗，但不会暗到看不见（见[亮度下限](#亮度下限)） | 背景亮度 |
 | `energy` | arousal | 效果参数的范围、叠加概率、颜文字数量、动画幅度和速度 |
 | `structure` | dominance | 效果参数的范围、中心颜文字的概率 |
@@ -76,7 +76,7 @@ ev = text_to_emotion("市场暴跌 恐慌蔓延")
 
 ```python
 ev1.lerp(ev2, t=0.5)         # 线性插值
-ev1.slerp(ev2, t=0.5)        # 球面插值：方向沿球面走，长度线性过渡
+ev1.slerp(ev2, t=0.5)        # 球面插值：方向沿球面走，长度线性过渡；超出 [-1, 1] 的分量会被截断
 ev1.distance(ev2)             # 欧几里得距离
 ev1.magnitude()               # 向量长度
 blend_emotions([ev1, ev2], [0.7, 0.3])  # 加权混合
@@ -192,7 +192,7 @@ class SceneSpec:
     # 布局
     layout_type: str            # random_scatter/grid_jitter/spiral/force_directed/preset
     layout_count: int           # 布局生成几个位置，颜文字不会比它多
-    kaomoji_count: int          # 颜文字数量（2-12）
+    kaomoji_count: int          # 颜文字数量（2-11）
     kaomoji_size_range: tuple   # 大小范围
     has_central_kaomoji: bool   # 是否有中心大颜文字
     central_size: int           # 中心大小
@@ -251,7 +251,7 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
 | `_choose_postfx_chain()` | 0-3 个，从 7 种中选 | 均匀随机（允许空链） |
 | `_choose_composition_mode()` | 5 种 | 均匀随机 |
 | 调色板 | 程序化生成 | `generate_palette(seed, warmth, energy, saturation)` |
-| `_choose_kaomoji_count()` | 2-12 | base=4 + energy*4 |
+| `_choose_kaomoji_count()` | 2-11 | base=4 + energy*4 |
 | `_choose_animations()` | floating, breathing, color_cycle | energy/arousal 概率 |
 | `_choose_text_elements()` | 7 组情绪词池 | valence × arousal |
 | `_choose_bg_fill_spec()` | 13 effect × 0-2 transform × 0-1 postfx × 0-1 mask | 各层均匀随机，独立程序化调色板 |
@@ -412,7 +412,7 @@ imgs = pipe.generate_variants(text="neutral", count=5)
 
 ### 构造参数
 
-- `seed`：不给 `generate(seed=...)` 时，用它派生出每张图的种子。它本身不是图的种子
+- `seed`：不给 `generate(seed=...)` 时，用它派生出每张图的种子，所以画出来的不是这个种子的图。`generate_variants()` 例外：默认直接从这个种子开始，依次加 1
 - `output_size`：成图尺寸 `(宽, 高)`，默认 1080 × 1080。`--width`/`--height` 和它们的范围检查只在 CLI 里
 - `internal_size`：渲染用的 Buffer，默认 160 × 160，**不会跟着 `output_size` 变**。CLI 用输出尺寸 ÷ 6.75（最小 40）。要和 CLI 得到同一张图，或者画布不是正方形时，自己算好传进去
 - `drift_amount`：参数漂移强度，0 为不漂移，默认 0.2。单帧也受它影响
@@ -473,7 +473,7 @@ SceneSpec 新增字段：`content_headline`, `content_metrics`, `content_timesta
 
 `lib/content.py::make_content()`
 
-默认由情绪决定颜文字的心情，由种子决定粒子和装饰字符。`vocabulary` 字段可以覆盖任意部分，字段含义见 [ai-integration.md](ai-integration.md#视觉词汇覆盖-vocabulary-overrides)。
+默认由情绪决定颜文字的心情；粒子和装饰字符按种子随机选，情绪影响选到各类字符的概率（见 [box_chars.md](box_chars.md)）。`vocabulary` 字段可以覆盖任意部分，字段含义见 [ai-integration.md](ai-integration.md#视觉词汇覆盖-vocabulary-overrides)。
 
 ### Vocabulary 如何影响渲染
 

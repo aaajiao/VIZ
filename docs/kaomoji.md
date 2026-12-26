@@ -115,7 +115,7 @@ MOOD_CATEGORIES = {
 ### 字体
 
 - 主字体：自带的 Unifont-JP（`lib/fonts.py::get_font`）
-- 字号：`10 * scale` 像素，绘制时四舍五入到整数。`scale` 可以是小数，所以呼吸动画每次只变一个像素
+- 字号：`10 * scale` 像素，绘制时四舍五入到整数。`scale` 可以是小数，但画出来的字号按整像素变化：脸大、呼吸幅度大时，相邻两帧可以差 2 到 3 个像素（1080 画布、15 fps）
 - `x`、`y` 是脸的中心
 - 给了 `margin` 时（管线总是给），放不下的脸会缩小（`lib/text.py::fit_size`），连同动画幅度在内整张脸始终在画布里；默认 `margin=None` 不限制，脸可能画到画布外
 - 回退：系统里的 Unifont、IPA、DejaVu 等字体，再回退到 `ImageFont.load_default()`

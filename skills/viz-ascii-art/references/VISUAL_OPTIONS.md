@@ -14,7 +14,7 @@ Run `viz capabilities --format json` for the authoritative, version-accurate lis
 | `fps` | 15 | 1-60 | Only with `video`. A GIF plays at most 50 frames per second and skips the rest, an MP4 has them all |
 | `variants` | 1 | 1-20 | Number of images, with consecutive seeds |
 
-Text is cut at 120 characters for `headline`, 80 for `title`, 500 for `body` and 60 for each of the `metrics`, of which the first 4 are drawn. Values that were cut or moved into their range are listed in `warnings`.
+Text is cut at 120 characters for `headline`, 80 for `title`, 500 for `body` and 60 for each of the `metrics`, of which the first 4 are drawn. Values that were cut, moved into their range or turned into a whole number are listed in `warnings`.
 
 ## Layouts (5)
 
@@ -43,7 +43,7 @@ Text is cut at 120 characters for `headline`, 80 for `title`, 500 for `body` and
 | `fire` | Black -> Dark Red -> Orange -> Bright Yellow | Intense/fiery |
 | `default` | Per-seed palette | Same as leaving the field out |
 
-Set via `color_scheme` field in JSON or `--color-scheme` CLI arg. A named scheme colors every effect and the background fill. Custom palettes (`palette` field: 2+ RGB triplets) override named schemes.
+Set via `color_scheme` field in JSON or `--color-scheme` CLI arg. A named scheme colors every effect and the background fill. Custom palettes (`palette` field: 2+ RGB triplets of whole numbers from 0 to 255) override named schemes.
 
 ### Procedural Palette Generation
 
@@ -106,7 +106,7 @@ By default the emotion picks the moods of the faces, and the seed picks particle
 | `decoration_chars` | list[str] | Override decoration characters. Drawn by `corners`, `edges`, `scattered` and `minimal`; without a `decoration` one of these is picked |
 | `ambient_words` | object | Faint small words scattered over the picture, grouped by mood: `{"positive": [...], "neutral": [...], "negative": [...]}`. Only the group that fits the emotion is used (`positive` above valence 0.2, `negative` below -0.2, else `neutral`), and the seed draws 0 to 2 words from it |
 
-`vocabulary` works without any text fields. Unknown keys and moods are listed in `warnings`.
+`vocabulary` works without any text fields. Unknown keys and unknown `kaomoji_moods` are listed in `warnings`; a wrong group name inside `ambient_words` is not.
 
 Run `viz capabilities --format json` to discover all available `kaomoji_moods`.
 

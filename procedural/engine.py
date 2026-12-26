@@ -131,7 +131,8 @@ class Engine:
         output_size: 最终输出分辨率 (width, height)，如 (1080, 1080)
         char_size: 背景字符在输出图像里的高度 (像素)。默认 None：每格放大成一个色块，看不出字形
         gradient_name: ASCII 梯度名称 (传递给 buffer_to_image)
-        color_scheme: 只用于默认的背景填充，不改变效果的颜色；要给效果上色，在 params 里给 _palette
+        color_scheme: 只用于背景填充，_bg_fill_spec 没写 color_scheme、也没有调色板时才起作用；
+            不改变效果的颜色，要给效果上色，在 params 里给 _palette
         sharpen: 是否应用锐化后处理 (默认 True)
         contrast: 对比度增强系数 (默认 1.2，1.0 = 不增强)
 
@@ -250,7 +251,7 @@ class Engine:
             seed: 随机种子
             params: 效果参数字典 (可选)，也放引擎自己的设置:
                 warmth, saturation, brightness: 情绪推出的颜色和亮度 (0-1)
-                _palette: 颜色列表，效果按它上色
+                _palette: 颜色列表，效果按它上色。cppn 默认用自己的颜色，再给 _palette_forced: True 才按它上色
                 _postfx_chain: [{"type": "vignette", "strength": 0.5}, ...]
                 _bg_fill_spec: 背景填充规格，见 bg_fill()。不给时填一层 noise_field
                 _postprocess_spec: {"filter_mode", "contrast", "blur_radius", "brightness_adjust"}，
