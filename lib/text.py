@@ -129,6 +129,23 @@ def keep_inside(x, y, box, width, height, margin=0):
     return shift(x, box[0], box[2], width), shift(y, box[1], box[3], height)
 
 
+def placed_box(x, y, text, size, width, height, outlined=False, align="center", margin=None):
+    """
+    draw_text() 用同样的参数会画到的范围 - The area draw_text() covers for the same arguments
+
+    返回:
+        画布坐标 (left, top, right, bottom)；没有墨迹时为 None
+    """
+    size = max(1, round(size))
+    if _layers(text, size, align, outlined, False) is None:
+        return None
+    box = text_box(text, size, align, outlined)
+    if margin is not None:
+        x, y = keep_inside(x, y, box, width, height, margin)
+    x, y = round(x), round(y)
+    return x + box[0], y + box[1], x + box[2], y + box[3]
+
+
 def _wrap(text, font, max_width):
     """贪心断行 - Greedy line wrap; a unit wider than the line stays on its own line"""
     lines = []

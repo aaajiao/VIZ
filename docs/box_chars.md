@@ -88,6 +88,18 @@ char = gradient[int(value * (len(gradient) - 1))]
 
 也可通过 Director Mode（CLI `--gradient` 或 JSON `gradient` 字段）精确指定。
 
+### 看得清字符的画法
+
+默认画法里每个字符只占一个像素，再放大成色块，梯度只影响明暗。给了 `char_size` 时改由 `renderer.py` 的 `draw_characters()` 画：
+
+1. 场景照常渲染成 160×160 的 Buffer，再按面积平均到字符网格上，所以构图和默认画法一样。颜色按墨量加权，空白格的颜色不会混进来。
+2. 半角字符的格子是 1:2。梯度里有全角字形时（`stars_density`、`sparkles`、`misc_symbols`、`geo_misc`）用正方形格子，半角字符写两遍填满。
+3. 不用梯度末尾的实心块 `█`，因为它没有字形可看。
+4. 每个字符都比自己的格子亮一截，很暗的画面里也看得见；整体明暗层次不变。
+5. 脸、文字和装饰下面的格子不画字符。
+
+取值和用法见 [VISUAL_OPTIONS.md](../skills/viz-ascii-art/references/VISUAL_OPTIONS.md#readable-characters)。
+
 ---
 
 ## 3. 边框字符集（BORDER_SETS）

@@ -71,6 +71,7 @@ _OPTIONS = {
     "layout": ("spiral", "grid_jitter"),
     "decoration": ("frame", "grid_lines"),
     "gradient": ("blocks", "digits"),
+    "char_size": (60, 120),
     "color_scheme": ("ocean", "fire"),
     "palette": ([[255, 0, 0], [255, 255, 0]], [[0, 0, 255], [0, 255, 0]]),
     "params": ({"speed": 1.0, "frequency": 0.02}, {"speed": 1.0, "frequency": 0.3}),
@@ -854,7 +855,10 @@ class TestDocs:
             payload = {"emotion": "joy", **example}
             if "vad" in payload:
                 payload.pop("emotion")
-            payload.update(width=160, height=160, variants=1)
+            # 小画布跑得快；要看清字符的例子需要大一点的，否则字符会太小而有警告
+            # A small canvas is fast. Readable characters need a larger one, or they are too small
+            side = 360 if "char_size" in payload else 160
+            payload.update(width=side, height=side, variants=1)
             for name in ("video", "mp4", "duration", "fps"):
                 payload.pop(name, None)
             output = cli(capsys, tmp_path, payload)

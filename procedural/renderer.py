@@ -7,6 +7,7 @@
 
     buffer_to_image()  - 将 Buffer 渲染为 PIL Image
     upscale_image()    - 上采样图像到目标分辨率
+    draw_characters()  - 用看得清的字符画出同一个 Buffer
 
 用法示例::
 
@@ -39,13 +40,15 @@
     img_large.save('/workspace/media/test.png')
 """
 
+from array import array
+from collections.abc import Iterable
 from functools import lru_cache
 from itertools import chain
 
 from PIL import Image, ImageDraw, ImageStat
 
 from .types import Buffer
-from .palette import char_at_value
+from .palette import ASCII_GRADIENTS, char_at_value, raise_contrast
 
 try:
     from lib.fonts import get_font
@@ -54,6 +57,7 @@ except ImportError:
 
 __all__ = [
     "buffer_to_image",
+    "draw_characters",
     "lift_levels",
     "upscale_image",
 ]
@@ -67,6 +71,18 @@ def _color_plane(colors, size) -> Image.Image:
     except ValueError:  # 超出 0-255 的分量截断 - Clip components outside 0-255
         data = bytes(min(255, max(0, v)) for v in values)
     return Image.frombytes("RGB", size, data)
+
+
+def _back_plane(cells, size) -> Image.Image:
+    """每格的背景色 - Background color of every cell"""
+    # bg=None 时用 fg 的暗色填充，避免纯黑
+    return _color_plane(
+        (
+            cell.bg if cell.bg is not None else (cell.fg[0] >> 3, cell.fg[1] >> 3, cell.fg[2] >> 3)
+            for cell in cells
+        ),
+        size,
+    )
 
 
 def _cells_to_pixels(buffer: Buffer, gradient_name: str) -> Image.Image:
@@ -86,14 +102,7 @@ def _cells_to_pixels(buffer: Buffer, gradient_name: str) -> Image.Image:
         for idx in {cell.char_idx for cell in cells}
     }
     front = _color_plane((cell.fg for cell in cells), size)
-    # bg=None 时用 fg 的暗色填充，避免纯黑
-    back = _color_plane(
-        (
-            cell.bg if cell.bg is not None else (cell.fg[0] >> 3, cell.fg[1] >> 3, cell.fg[2] >> 3)
-            for cell in cells
-        ),
-        size,
-    )
+    back = _back_plane(cells, size)
     mask = Image.frombytes("L", size, bytes(coverage[cell.char_idx] for cell in cells))
     return Image.composite(front, back, mask)
 
@@ -249,3 +258,110 @@ def upscale_image(image: Image.Image, target_size: tuple[int, int]) -> Image.Ima
         - 不使用 LANCZOS/BILINEAR 以避免模糊
     """
     return image.resize(target_size, Image.Resampling.NEAREST)
+
+
+# 字符和它的格子之间至少多出这么多对比度 (相同的颜色是 1)
+# Contrast that every character gains over its cell (equal colors have 1)
+_CHAR_CONTRAST = 1.0
+
+
+@lru_cache(maxsize=1024)
+def _tile(char: str, width: int, height: int) -> Image.Image:
+    """
+    一个字符格的蒙版 - Mask of one character cell
+
+    全角格里的半角字符重复一次，填满格子。
+    A half-width character is typed twice to fill a full-width cell.
+    """
+    font = get_font(height)
+    tile = Image.new("L", (width, height))
+    draw = ImageDraw.Draw(tile)
+    for x in range(0, width, max(1, round(font.getlength(char)))):
+        draw.text((x, 0), char, fill=255, font=font)
+    return tile
+
+
+def draw_characters(
+    buffer: Buffer,
+    size: tuple[int, int],
+    char_size: int,
+    gradient_name: str = "default",
+    covered: Iterable[tuple[float, ...]] = (),
+    loss: float = 1.0,
+) -> Image.Image:
+    """
+    用看得清的字符画出 Buffer - Draw the buffer with characters big enough to read
+
+    buffer_to_image() 每格只有一个像素，字形只剩浓淡。这里把 Buffer 按面积平均到
+    字符网格上，所以构图不变，每格再画出真正的字符。
+    buffer_to_image() gives a cell one pixel, which leaves only the density of its
+    glyph. Here the buffer is averaged onto a grid of characters, so the scene
+    stays the same, and every cell shows a real glyph.
+
+    Args:
+        buffer: 2D 字符缓冲区
+        size: 图像尺寸 (宽, 高)
+        char_size: 字符高度 (像素)，奇数会加 1。半角字符的宽度是它的一半
+        gradient_name: ASCII 梯度名称
+        covered: 会被脸和文字盖住的范围 (left, top, right, bottom)，那里不画字符
+        loss: 后处理会把对比度乘上这个系数 (0-1]，先补回来
+
+    Returns:
+        PIL.Image.Image: size 大小的图像
+    """
+    # 实心块没有字形可看，最密的一级改用它前面的字符
+    # A solid block has no shape to read, so the character before it is the densest
+    gradient = ASCII_GRADIENTS.get(gradient_name, ASCII_GRADIENTS["default"]).rstrip("█")
+    cell_h = max(2, char_size + char_size % 2)
+    is_wide = max(map(get_font(16).getlength, gradient)) > 8
+    cell_w = cell_h if is_wide else cell_h // 2
+    cols, rows = -(-size[0] // cell_w), -(-size[1] // cell_h)
+    # 放不下整数格时居中，两边各露出一部分 - Centre the grid when it does not fit exactly
+    left, top = (cols * cell_w - size[0]) // 2, (rows * cell_h - size[1]) // 2
+
+    cells = list(chain.from_iterable(buffer))
+    source = (len(buffer[0]), len(buffer))
+    # 颜色按墨量加权：空白格的前景色看不见，不该混进来
+    # Weight colors by ink: the foreground of a blank cell is invisible and must not leak in
+    inks = [min(9, max(0, cell.char_idx)) + 0.01 for cell in cells]
+
+    def averaged(values):
+        plane = Image.frombytes("F", source, array("f", values).tobytes())
+        plane = plane.resize((cols, rows), Image.Resampling.BOX)
+        return array("f", plane.tobytes())
+
+    ink = averaged(inks)
+    red, green, blue = (
+        averaged(cell.fg[i] * k for cell, k in zip(cells, inks)) for i in range(3)
+    )
+    back = _back_plane(cells, source).resize((cols, rows), Image.Resampling.BOX)
+    behind = back.tobytes()
+
+    hidden = set()
+    for box in covered:
+        first_col, last_col = (int(box[0] + left) // cell_w, int(box[2] + left - 1) // cell_w)
+        first_row, last_row = (int(box[1] + top) // cell_h, int(box[3] + top - 1) // cell_h)
+        for row in range(max(0, first_row), min(rows, last_row + 1)):
+            hidden.update(
+                row * cols + col for col in range(max(0, first_col), min(cols, last_col + 1))
+            )
+
+    grid = (cols * cell_w, rows * cell_h)
+    mask = Image.new("L", grid)
+    gain = _CHAR_CONTRAST / max(0.1, loss)
+    colors = []
+    for i, k in enumerate(ink):
+        # 四舍五入，否则最密的字符几乎不出现；有墨的格子至少用第一个看得见的字符
+        # Rounded, or the densest one would hardly appear. A cell with ink never comes out blank
+        level = round(min(9.0, k) / 9 * (len(gradient) - 1))
+        char = gradient[max(level, 1 if k >= 0.5 else 0)]
+        if char == " " or i in hidden:
+            colors.append((0, 0, 0))
+            continue
+        color = [min(255, max(0, int(plane[i] / k))) for plane in (red, green, blue)]
+        colors.append(raise_contrast(color, behind[3 * i : 3 * i + 3], gain))
+        mask.paste(_tile(char, cell_w, cell_h), (i % cols * cell_w, i // cols * cell_h))
+
+    front = _color_plane(colors, (cols, rows)).resize(grid, Image.Resampling.NEAREST)
+    image = Image.composite(front, back.resize(grid, Image.Resampling.NEAREST), mask)
+    return image.crop((left, top, left + size[0], top + size[1]))

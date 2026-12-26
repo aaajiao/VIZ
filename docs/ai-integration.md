@@ -60,6 +60,7 @@ echo '{"emotion":"panic","video":true}' | python3 viz.py generate --output-dir .
 | `layout` | string | 布局算法 |
 | `decoration` | string | 装饰风格 |
 | `gradient` | string | ASCII 字符梯度 |
+| `char_size` | int | 用看得清的字符画背景，见 [VISUAL_OPTIONS.md](../skills/viz-ascii-art/references/VISUAL_OPTIONS.md#readable-characters)。不给时每个字符是一个色块 |
 | `color_scheme` | string | 颜色方案名称（`heat` / `rainbow` / `cool` / `matrix` / `plasma` / `ocean` / `fire`），对所有效果和背景填充都生效。`default` 等于不指定：用 seed 生成的调色板 |
 | `palette` | list[[r,g,b]] | 自定义调色盘（2+ 个 RGB 三元组 0-255），覆盖 `color_scheme` |
 | `overlay` | object / string | 叠加效果：`{"effect":"wave","blend":"SCREEN","mix":0.3}`，或只写效果名 |

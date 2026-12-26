@@ -88,6 +88,8 @@ _INPUT_SCHEMA = {
     "layout": "string - layout algorithm name",
     "decoration": "string - decoration style",
     "gradient": "string - ASCII gradient name",
+    "char_size": "int - draw the background with readable characters this tall, in pixels at 1080 "
+    "(8-120, try 24); without it every character is one flat block",
     "color_scheme": "string - color scheme name; default means the per-seed palette",
     "overlay": "dict {effect, blend, mix} or effect name - overlay effect config",
     "vocabulary": "dict - override visual vocabulary {particles, kaomoji_moods, decoration_chars, ambient_words}",
@@ -555,8 +557,8 @@ def _validate_overrides(overrides):
 # 名字相同、直接覆盖 JSON 的 CLI 参数 - CLI args that replace the JSON field of the same name
 _SAME_NAME_ARGS = (
     "emotion", "title", "headline", "metrics", "vad", "effect", "seed", "layout",
-    "decoration", "gradient", "duration", "fps", "variants", "composition", "variant",
-    "style", "color_scheme", "width", "height",
+    "decoration", "gradient", "char_size", "duration", "fps", "variants", "composition",
+    "variant", "style", "color_scheme", "width", "height",
 )
 
 
@@ -696,7 +698,7 @@ def _build_overrides(content, warnings):
     overrides = {
         name: content[name]
         for name in (
-            "effect", "layout", "decoration", "gradient", "overlay", "variant",
+            "effect", "layout", "decoration", "gradient", "char_size", "overlay", "variant",
             "color_scheme", "palette",
         )
         if _is_given(content.get(name))
@@ -1202,6 +1204,8 @@ def build_parser():
     gen.add_argument("--layout", help="布局算法")
     gen.add_argument("--decoration", help="装饰风格")
     gen.add_argument("--gradient", help="ASCII 梯度")
+    gen.add_argument("--char-size", type=int,
+        help="用看得清的字符画背景，值是字符高度 (8-120，按 1080 px 画布算，建议 24)")
     gen.add_argument("--transforms", nargs="*", help="域变换链 (如 kaleidoscope:segments=6 tile:cols=3,rows=3)")
     gen.add_argument("--postfx", nargs="*", help="后处理链 (如 vignette:strength=0.5 scanlines:spacing=4)")
     gen.add_argument("--blend-mode", choices=["ADD", "SCREEN", "OVERLAY", "MULTIPLY"], help="混合模式")

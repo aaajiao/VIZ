@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- `char_size` (`--char-size`) draws the background with characters you can read. Each character used to be one flat block, so the 73 gradients differed only in brightness. The seed keeps its composition, colors, faces and text, and images without `char_size` are byte for byte the same as before.
+
 ## 0.9.1 - 2026-12-24
 
 A newer bundled font. Most seeds from 0.9.0 render the same scene with slightly redrawn faces.

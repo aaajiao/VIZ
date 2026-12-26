@@ -93,6 +93,9 @@ echo '{"headline":"BTC $95K","emotion":"euphoria","metrics":["ETH: $4.2k"]}' | v
 # Style preset
 echo '{"emotion":"joy","style":"geometric"}' | viz generate --output-dir ./media
 
+# Background drawn with readable characters instead of flat blocks
+viz generate --emotion euphoria --char-size 24 --gradient alpha_upper --output-dir ./runs/chars
+
 # Animated GIF
 echo '{"emotion":"panic","video":true}' | viz generate --output-dir ./runs/panic
 

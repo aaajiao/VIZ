@@ -29,6 +29,7 @@ echo '<JSON>' | viz generate --output-dir <dir>
 | `vad` | str/list | Direct VAD vector `[V,A,D]` each -1 to +1, wins over `emotion` |
 | `effect` | string | Background effect name |
 | `style` | string | Visual style preset (`geometric`/`organic`/`retro`/`psychedelic`/`minimal`/`brutal`/`ethereal`/`glitch`) |
+| `char_size` | int | Draw the background with readable characters this tall, for example `24`. Without it characters are flat blocks |
 | `seed` | int | Reproducibility seed -- **vary it**, don't always use 42 |
 | `video` | bool | Output GIF animation |
 | `mp4` | bool | Also output MP4 as `mp4_path` (requires FFmpeg; without it `warnings` says why there is none) |
@@ -79,6 +80,9 @@ echo '{"emotion":"joy","style":"psychedelic"}' | viz generate --output-dir ./run
 # Market data
 echo '{"headline":"BTC $95K","emotion":"euphoria","metrics":["ETH: $4.2k"]}' | viz generate --output-dir ./runs/market
 
+# Readable characters instead of flat blocks
+echo '{"emotion":"euphoria","char_size":24,"gradient":"alpha_upper"}' | viz generate --output-dir ./runs/chars
+
 # Animated GIF
 echo '{"emotion":"panic","video":true,"duration":3}' | viz generate --output-dir ./runs/panic
 
@@ -103,5 +107,5 @@ Every seed produces a unique visual: procedural palette, randomized effects, var
 | **references/EMOTIONS.md** | Need VAD values for all 34 emotions or custom VAD usage |
 | **references/EFFECTS.md** | Need effect parameters, ranges, or overlay/blend details |
 | **references/COMPOSITION.md** | Need Director Mode: transforms, postfx, masks, variants, deformation params |
-| **references/VISUAL_OPTIONS.md** | Need layouts, decorations, gradients, color schemes, vocabulary overrides |
+| **references/VISUAL_OPTIONS.md** | Need layouts, decorations, gradients, readable characters, color schemes, vocabulary overrides |
 | **references/EXAMPLES.md** | Need complete worked examples for various use cases |

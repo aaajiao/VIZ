@@ -50,6 +50,10 @@ def bg_fill(buffer, w, h, seed, spec):
             - warmth: 色温
             - saturation: 饱和度
             - dim: 亮度衰减系数 (0~1)
+
+    Returns:
+        背景纹理的 buffer，char_idx 是每格的强度；没有填充时为 None
+        The texture's buffer, whose char_idx is the strength of each cell; None if nothing was filled
     """
     if not spec:
         return
@@ -164,6 +168,8 @@ def bg_fill(buffer, w, h, seed, spec):
                 b = max(b, 5)
 
             cell.bg = (r, g, b)
+
+    return tmp_buffer
 
 
 def _create_effect(name, seed, params):

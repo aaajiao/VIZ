@@ -194,6 +194,7 @@ def make_content(data=None):
     variants = _clean_number(data, "variants", 1, 1, 20, int, warnings)
     width = _clean_number(data, "width", None, 120, 3840, int, warnings)
     height = _clean_number(data, "height", None, 120, 3840, int, warnings)
+    char_size = _clean_number(data, "char_size", None, 8, 120, int, warnings)
 
     # Validate palette if provided
     palette = data.get("palette", None)
@@ -228,6 +229,7 @@ def make_content(data=None):
         "layout": data.get("layout", None),
         "decoration": data.get("decoration", None),
         "gradient": data.get("gradient", None),
+        "char_size": char_size,
         "overlay": overlay,
         "video": _clean_flag(data, "video", warnings),
         "mp4": _clean_flag(data, "mp4", warnings),
