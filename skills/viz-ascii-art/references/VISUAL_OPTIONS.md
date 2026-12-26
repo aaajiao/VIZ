@@ -61,6 +61,22 @@ Control the character density ramp. Set via `gradient` field. All sourced from `
 | CP437 / Misc (2) | `cp437_retro` / `misc_symbols` |
 | Mixed (5) | `tech` / `cyber` / `organic` / `noise` / `circuit` |
 
+## Readable Characters
+
+By default each background character is one flat block of color, so the gradient only changes light and dark. Set `char_size` (`--char-size`) to draw the same scene with real characters:
+
+```json
+{"emotion": "euphoria", "char_size": 24, "gradient": "alpha_upper"}
+```
+
+| Field | Range | Meaning |
+|-------|-------|---------|
+| `char_size` | 8-120 | Character height in pixels on a 1080 px canvas. Other canvases scale it, and it is never less than 8 real pixels. `24` gives 90 x 45 characters, `16` keeps more of the picture, `48` is bold. `16`, `32`, `48` and other multiples of 16 have the crispest edges |
+
+- `gradient` decides which characters you see. `alpha_upper`, `digits`, `classic`, `punctuation` and `stars_density` read as text; `vbar`, `hbar` and `blocks` look like stripes or tiles.
+- The seed keeps its composition, colors, faces and text. Thin lines and fine patterns soften, because one character covers several cells.
+- Characters are brighter than the flat blocks, make room for faces and text, and are never blurred. The solid block `█` that ends most gradients is left out.
+
 ## Vocabulary Overrides
 
 Emotion drives all visual choices by default. Override via `vocabulary` field:

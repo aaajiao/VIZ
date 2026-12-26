@@ -14,6 +14,7 @@
 
     2. Buffer → Image:
        img_low = buffer_to_image(buffer)
+       (给了 char_size 时改用 draw_characters()，直接得到输出分辨率的图像，跳过第 4 步)
 
     3. Sprite 层:
        for sprite in sprites: sprite.render(img_low, time)
@@ -57,7 +58,13 @@ import time as _time
 from PIL import ImageEnhance, ImageFilter
 
 from .types import Context, Cell
-from .renderer import buffer_to_image, lift_levels, picture_level, upscale_image
+from .renderer import (
+    buffer_to_image,
+    draw_characters,
+    lift_levels,
+    picture_level,
+    upscale_image,
+)
 
 # 画面亮度的默认下限 (见 picture_level)，和暗场景最多提亮几倍
 # Default lower limit for the brightness of a picture (see picture_level), and the
@@ -120,7 +127,7 @@ class Engine:
     属性:
         internal_size: 内部渲染分辨率 (width, height)，如 (160, 160)
         output_size: 最终输出分辨率 (width, height)，如 (1080, 1080)
-        char_size: 每个字符单元的像素尺寸 (默认 1，即 1:1 映射)
+        char_size: 背景字符在输出图像里的高度 (像素)。默认 None：每格放大成一个色块，看不出字形
         gradient_name: ASCII 梯度名称 (传递给 buffer_to_image)
         color_scheme: 颜色方案 (传递给 buffer_to_image)
         sharpen: 是否应用锐化后处理 (默认 True)
@@ -140,7 +147,7 @@ class Engine:
         self,
         internal_size=(160, 160),
         output_size=(1080, 1080),
-        char_size=1,
+        char_size=None,
         gradient_name="default",
         color_scheme="heat",
         sharpen=True,
@@ -328,12 +335,12 @@ class Engine:
         if params.get("_palette"):
             _bg_spec.setdefault("palette", params["_palette"])
         _bg_spec["_time"] = ctx.time
-        bg_fill(buffer, w, h, seed, _bg_spec)
+        texture = bg_fill(buffer, w, h, seed, _bg_spec)
 
         # 6. Buffer → 低分辨率图像
         img = buffer_to_image(
             buffer,
-            char_size=self.char_size,
+            char_size=1,
             gradient_name=self.gradient_name,
             color_scheme=self.color_scheme,
         )
@@ -366,14 +373,41 @@ class Engine:
             brightness_floor = params.get("_brightness_floor", _BRIGHTNESS_FLOOR) / loss
             dim_factor = max(dim_factor, min(_MAX_LIFT, brightness_floor / level))
 
-        if not 0.98 <= dim_factor <= 1.0:
-            img = img.point([min(255, int(v * dim_factor)) for v in range(256)] * 3)
+        # 后处理会压低对比度时，画面先多留一些 - Make up for contrast that post-processing takes away
+        contrast_loss = min(1.0, _pp_spec.get("contrast", self.contrast))
+        if self.char_size:
+            # 6b-7. 直接在输出分辨率画出字符，上面的小图只用来定亮度。精灵盖住的格子留空，
+            #       字符和脸不会混在一起
+            #       Draw real characters at the output resolution; the small image above
+            #       only sets the brightness. Cells under a sprite stay blank, so
+            #       characters and faces do not run into each other
+            if texture and not any(cell.char_idx for row in buffer for cell in row):
+                # 主效果整个是空的，就用背景纹理的字符，画面里总有字符可看
+                # The main effect is blank all over: show the texture's characters instead
+                for row, texture_row in zip(buffer, texture):
+                    for cell, strength in zip(row, texture_row):
+                        cell.char_idx, cell.fg = strength.char_idx, cell.bg
+            boxes = [sprite.box(self.output_size, time) for sprite in sprites]
+            img = draw_characters(
+                buffer,
+                self.output_size,
+                self.char_size,
+                gradient_name=self.gradient_name,
+                covered=[box for box in boxes if box is not None],
+                brightness=dim_factor,
+                contrast_loss=contrast_loss,
+            )
+            if _pp_spec.get("filter_mode") == "blur":
+                _pp_spec = {**_pp_spec, "filter_mode": "none"}
+        else:
+            if not 0.98 <= dim_factor <= 1.0:
+                img = img.point([min(255, int(v * dim_factor)) for v in range(256)] * 3)
 
-        # 6b. 几乎全黑的画面拉开到看得见 (后处理会压低对比度时多留一些)
-        img = lift_levels(img, loss=min(1.0, _pp_spec.get("contrast", self.contrast)))
+            # 6b. 几乎全黑的画面拉开到看得见
+            img = lift_levels(img, loss=contrast_loss)
 
-        # 7. 上采样到输出分辨率 (精灵坐标在输出空间，必须先上采样)
-        img = upscale_image(img, self.output_size)
+            # 7. 上采样到输出分辨率 (精灵坐标在输出空间，必须先上采样)
+            img = upscale_image(img, self.output_size)
 
         # 8. 渲染精灵层到输出分辨率图像
         for sprite in sprites:

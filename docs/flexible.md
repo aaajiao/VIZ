@@ -217,6 +217,7 @@ class SceneSpec:
 
     # 后处理
     gradient_name: str          # ASCII 字符梯度
+    char_size: int | None       # 背景字符高度，None 为色块；文法不会自己选
     sharpen: bool               # 锐化
     contrast: float             # 对比度
     warmth: float               # 色温
@@ -336,7 +337,7 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
         │
         ▼
   Engine.render_frame(effect, sprites, params)
-  └── PostFX → bg_fill(buffer, ...) → buffer_to_image → brightness
+  └── PostFX → bg_fill(buffer, ...) → buffer_to_image → brightness（有 char_size 时再 draw_characters）
         │
         ▼
   PIL Image / GIF

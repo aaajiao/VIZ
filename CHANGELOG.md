@@ -4,7 +4,11 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
-Quiet emotions can be seen. Seeds from 0.9.1 keep their scene, but dark ones are brighter.
+Backgrounds can be drawn with readable characters, and quiet emotions can be seen. Seeds from 0.9.1 keep their scene, but dark ones are brighter.
+
+### Added
+
+- `char_size` (`--char-size`) draws the background with characters you can read. Each character used to be one flat block, so the 73 gradients differed only in brightness. The seed keeps its composition, colors, faces and text, and nothing changes without the option.
 
 ### Changed
 

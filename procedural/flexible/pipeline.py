@@ -364,6 +364,7 @@ class FlexiblePipeline:
             color_scheme=spec.color_scheme,
             sharpen=spec.sharpen,
             contrast=spec.contrast,
+            char_size=self._char_pixels(spec.char_size),
         )
 
         # === 5. 渲染参数 ===
@@ -391,6 +392,20 @@ class FlexiblePipeline:
             "seed": seed,
             "params": params,
         }
+
+    def _char_pixels(self, char_size: int | None) -> int | None:
+        """1080 设计尺寸的字符高度换算成像素 - Character height from the 1080 design size to pixels"""
+        if not char_size:
+            return None
+        unit = min(self.output_size) / _DESIGN_SIZE
+        pixels = round(char_size * unit)
+        if pixels < _MIN_FONT_SIZE:
+            self.warnings.append(
+                f"char_size {char_size} raised to {math.ceil(_MIN_FONT_SIZE / unit)}: "
+                f"on this canvas smaller characters cannot be read"
+            )
+            return _MIN_FONT_SIZE
+        return pixels
 
     def _drift_params(
         self, params: dict[str, Any], t: float, seed: int, fixed: frozenset[str]
@@ -424,7 +439,7 @@ class FlexiblePipeline:
         用户覆盖应用 - Apply user overrides to SceneSpec
 
         Supported keys: effect, variant, params, layout, decoration, gradient,
-        color_scheme, palette, overlay, domain_transforms, postfx_chain,
+        char_size, color_scheme, palette, overlay, domain_transforms, postfx_chain,
         composition_mode, mask_type, mask_params.
 
         seed 是当前这张图的种子 (默认用管线种子)，visual_params 是情绪推出的视觉参数
@@ -442,6 +457,8 @@ class FlexiblePipeline:
             spec.decoration_style = overrides["decoration"]
         if overrides.get("gradient"):
             spec.gradient_name = overrides["gradient"]
+        if overrides.get("char_size"):
+            spec.char_size = overrides["char_size"]
         # 空列表表示不要变换/后处理 - An empty list means none at all
         if overrides.get("domain_transforms") is not None:
             spec.domain_transforms = overrides["domain_transforms"]

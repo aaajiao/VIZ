@@ -157,12 +157,15 @@ def value_to_color_from_palette(value, palette):
     )
 
 
+def _to_linear(c):
+    """0-255 的 sRGB 分量 → 0-1 的线性光强 - sRGB component to linear light"""
+    c = c / 255
+    return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+
 def _relative_luminance(color):
     """WCAG 相对亮度 - WCAG relative luminance of an RGB color, 0 to 1"""
-    linear = []
-    for c in color:
-        c = c / 255
-        linear.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    linear = [_to_linear(c) for c in color]
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 
 
@@ -192,6 +195,47 @@ def ensure_contrast(color, against, ratio):
         if contrast_ratio(lighter, against) >= ratio:
             return lighter
     return (255, 255, 255)
+
+
+# 查表比每次算幂快好几倍 - Several times faster than taking the power each time
+_LINEAR = [_to_linear(c) for c in range(256)]
+
+
+def raise_contrast(color, against, amount):
+    """
+    把颜色调亮，让它和深色背景的对比度增加 amount - Brighten a color so that its contrast grows by `amount`
+
+    结果的对比度至少是 1 + amount。所有颜色加的一样多，所以明暗层次还在。放大的是颜色
+    本身的亮度，到顶就停；只有还不够清楚时才掺白，所以颜色不会变灰。
+    The result has a contrast of at least 1 + amount. Every color gains the same,
+    so differences in brightness survive. The color's own light is scaled until a
+    component is full, and white is added only when that is not clear enough, so
+    colors do not turn gray.
+
+    Args:
+        color: 要调亮的 RGB 颜色 (0-255 的整数)
+        against: 它背后的深色 RGB 颜色 (0-255 的整数)
+        amount: 对比度增加多少
+    """
+    light = [_LINEAR[c] for c in color]
+    now = 0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2]
+    r, g, b = (_LINEAR[c] for c in against)
+    behind = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    extra = amount * (behind + 0.05)
+
+    if now > 0:
+        gain = min((max(now, behind) + extra) / now, 1 / max(light))
+        light = [c * gain for c in light]
+        now *= gain
+    least = min(1.0, behind + extra)
+    if now < least:
+        white = (least - now) / (1 - now)
+        light = [c + (1 - c) * white for c in light]
+    # 向上取整，保证不低于要求 - Round up, so the result never falls short
+    return tuple(
+        min(255, math.ceil(255 * (12.92 * c if c <= 0.00304 else 1.055 * c ** (1 / 2.4) - 0.055)))
+        for c in light
+    )
 
 
 def value_to_color_continuous(value, warmth=0.5, saturation=1.0):

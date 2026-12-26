@@ -92,6 +92,7 @@ class SceneSpec:
     sharpen: bool = True
     contrast: float = 1.2
     gradient_name: str = "classic"
+    char_size: int | None = None  # 背景字符的高度 (1080 设计尺寸)，None 时每格是一个色块
     postprocess_spec: dict[str, Any] = field(default_factory=dict)
     brightness_floor: float = 0.14
 

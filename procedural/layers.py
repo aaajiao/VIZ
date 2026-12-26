@@ -41,10 +41,10 @@ from typing import Any
 
 try:
     from lib.kaomoji import pick_kaomoji
-    from lib.text import draw_text, fit_size
+    from lib.text import draw_text, fit_size, placed_box
 except ImportError:
     from viz.lib.kaomoji import pick_kaomoji  # pyright: ignore[reportMissingImports]
-    from viz.lib.text import draw_text, fit_size  # pyright: ignore[reportMissingImports]
+    from viz.lib.text import draw_text, fit_size, placed_box  # pyright: ignore[reportMissingImports]
 
 # === 动画函数 (Animation Functions) ===
 
@@ -305,6 +305,19 @@ class Sprite:
         """
         raise NotImplementedError("Subclass must implement render()")
 
+    def box(self, image_size, time=0.0):
+        """
+        render() 会画到的范围 - The area render() covers at this moment
+
+        参数:
+            image_size: 画布 (宽, 高)
+            time: 当前时间 (秒)
+
+        返回:
+            (left, top, right, bottom)；什么都不画时为 None
+        """
+        return None
+
 
 # === 文字精灵 (Text Sprite) ===
 
@@ -387,6 +400,21 @@ class TextSprite(Sprite):
             anim["color"] or _resolve_color(self.color),
             outline_color=self.outline_color and _resolve_color(self.outline_color),
             glow_color=self.glow_color and _resolve_color(self.glow_color),
+            margin=self.margin,
+        )
+
+    def box(self, image_size, time=0.0):
+        """文字这一刻占的范围 - The area the text covers at this moment"""
+        if not self.visible:
+            return None
+        anim = self.apply_animations(time)
+        return placed_box(
+            self.x,
+            self.y + anim["y_offset"],
+            self.text,
+            self.font_size * anim["scale"],
+            *image_size,
+            outlined=self.outline_color is not None,
             margin=self.margin,
         )
 
@@ -501,6 +529,22 @@ class KaomojiSprite(Sprite):
             size,
             color,
             outline_color=outline,
+            align="left",
+            margin=self.margin,
+        )
+
+    def box(self, image_size, time=0.0):
+        """颜文字这一刻占的范围 - The area the face covers at this moment"""
+        if not self.visible:
+            return None
+        text, size = self.layout(image_size, time)
+        return placed_box(
+            self.x,
+            self.y + self.apply_animations(time)["y_offset"],
+            text,
+            size,
+            *image_size,
+            outlined=True,
             align="left",
             margin=self.margin,
         )

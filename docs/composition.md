@@ -38,6 +38,7 @@ The composition system provides four composable layers of structural transformat
                         ┌─────────────────────────┐
                         │   160x160 Buffer         │
                         │   → buffer_to_image()    │
+                        │   或 draw_characters()   │
                         └─────────────────────────┘
 ```
 
