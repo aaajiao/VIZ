@@ -110,8 +110,8 @@ viz generate --emotion calm --width 1080 --height 1920 --output-dir ./runs/portr
 echo '{"emotion":"panic","video":true}' | viz generate --output-dir ./runs/panic
 echo '{"emotion":"panic","mp4":true}' | viz generate --output-dir ./runs/panic
 
-# Turn a photo into ASCII art
-viz convert photo.jpg --output-dir ./runs/photo
+# Turn a photo into ASCII art. The result is 8 x scale times as wide as the photo
+viz convert photo.jpg --scale 0.1 --output-dir ./runs/photo
 
 # Discover all options
 viz capabilities --format json
@@ -182,7 +182,7 @@ stdout is one JSON object. Progress goes to stderr. `generate` prints:
 {"status": "ok", "results": [{"path": "/tmp/viz_out/viz_20260203_120000_s42.png", "seed": 42, "format": "png"}], "emotion": "euphoria", "vad": [0.9, 0.85, 0.6], "resolution": [1080, 1080]}
 ```
 
-`vad` is the emotion vector that was used. A `warnings` list is added when an input was changed or ignored. Every error exits with code 1 and prints `{"status": "error", "message": "..."}`.
+`vad` is the emotion vector that was used. A `warnings` list is added when an input was changed or ignored. Every error exits with code 1 and prints `{"status": "error", "message": "..."}`, with an `errors` list when option names or parameters are wrong.
 
 `generate` also saves a `.json` with the same name next to each image. Replay it with the same VIZ version to get the same bytes back:
 
@@ -230,7 +230,7 @@ skills/viz-ascii-art/           # AgentSkills integration
 
 ## Documentation
 
-The guides in `docs/` are mostly in Chinese and write `python3 viz.py` where an installed copy uses `viz`. The option reference is in English.
+The guides in `docs/` are mostly in Chinese. The option reference is in English.
 
 | Doc | Content |
 |-----|---------|

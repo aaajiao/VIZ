@@ -5,12 +5,13 @@ Flexible Output System - 千变万化的输出系统
 
 核心模块::
 
-    emotion   - VAD 连续情感空间 (取代离散情绪分类)
-    color     - 连续颜色空间 (取代固定调色板)
-    modulator - 噪声调制器 (参数随时间漂移)
-    grammar   - 随机文法 (组合爆炸式的视觉结构)
-    cppn      - CPPN 效果 (无限图案变化)
-    pipeline  - 柔性管线 (编排所有模块)
+    emotion     - VAD 连续情感空间 (取代离散情绪分类)
+    color_space - 连续颜色空间 (取代固定调色板)
+    modulator   - 噪声调制器 (参数随时间漂移)
+    grammar     - 随机文法 (组合爆炸式的视觉结构)
+    decorations - 装饰精灵 (corners/frame/circuit 等)
+    cppn        - CPPN 效果 (无限图案变化)
+    pipeline    - 柔性管线 (编排所有模块)
 
 设计理念::
 
@@ -21,11 +22,8 @@ Flexible Output System - 千变万化的输出系统
 
     from procedural.flexible import FlexiblePipeline
 
-    pipe = FlexiblePipeline(seed=42)
-    img = pipe.generate(
-        text="market crash fears rising",
-        output_size=(1080, 1080),
-    )
+    pipe = FlexiblePipeline(output_size=(1080, 1080))
+    img = pipe.generate(text="market crash fears rising", seed=42)
     img.save('output.png')
 """
 

@@ -1,19 +1,22 @@
 """test 参数生效 - every option that is accepted must change the picture, or say why not"""
 
+import importlib
 import importlib.util
 import inspect
 import json
 import os
 import random
 import re
+import shlex
 import subprocess
 import sys
 
 import pytest
-from PIL import Image, ImageStat
+from PIL import Image, ImageChops, ImageSequence, ImageStat
 
 from lib.ascii_convert import CHAR_SETS, add_market_overlay, image_to_ascii_art
 from lib.box_chars import GRADIENTS
+from lib.content import _VOCABULARY_FIELDS, make_content
 from lib.fonts import get_font
 from lib.kaomoji_data import KAOMOJI_SINGLE
 from procedural.compositor import BlendMode, CompositeEffect, MaskedCompositeEffect
@@ -31,6 +34,7 @@ from procedural.postfx import POSTFX_REGISTRY
 from procedural.style_presets import STYLE_PRESETS, resolve_style
 from procedural.transforms import TRANSFORM_REGISTRY
 from procedural.types import Cell, Context
+from viz_version import __version__
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -442,6 +446,14 @@ class TestIgnoredInputIsReported:
             ({"composition": "masked_split", "params": {"mask_angle": 1}}, "Invalid override"),
             ({"transforms": ["kaleidoscope:3"]}, "expected key=value, got '3'"),
             ({"mask": "radial:0.1"}, "expected key=value, got '0.1'"),
+            (
+                {"transforms": [{"type": "rotate", "angle": {"base": 0, "speed": 1, "mode": "sine"}}]},
+                "Invalid override values",
+            ),
+            (
+                {"transforms": [{"type": "rotate", "angle": {"base": 0, "speed": 1, "ampp": 3}}]},
+                "Invalid override values",
+            ),
             ({"vad": []}, "vad requires exactly 3 values"),
             ({"effect": []}, "Invalid override values"),
             ({"layout": 0}, "Invalid override values"),
@@ -480,6 +492,9 @@ class TestIgnoredInputIsReported:
             ({"overlay": {"blend": "ADD"}, "blend_mode": "MULTIPLY"}, "blend_mode ignored"),
             ({"overlay": {"mix": 0.5}, "overlay_mix": 0.1}, "overlay_mix ignored"),
             ({"duration": 2, "fps": 9}, "duration, fps ignored"),
+            ({"seed": 3.9}, "seed changed from 3.9 to 3"),
+            ({"width": 160.5}, "width changed from 160.5 to 160"),
+            ({"palette": [[300, 0, 0], [0, 0, 90]]}, "palette color [300, 0, 0] changed to [255, 0, 0]"),
             (
                 {"decoration": "frame", "vocabulary": {"decoration_chars": ["Q"]}},
                 "decoration_chars ignored: decoration 'frame'",
@@ -631,6 +646,20 @@ class TestConvert:
         assert glyph("\U0001f680") not in glyphs.values()  # 缺字方块 - missing-glyph box
         assert len(set(glyphs.values())) == len(glyphs)
 
+    def test_ignored_input_leaves_the_picture_alone(self, tmp_path, capsys):
+        source = tmp_path / "in.png"
+        Image.linear_gradient("L").save(source)
+        ignored = tmp_path / "ignored.json"
+        ignored.write_text(json.dumps({"emotion": "joy", "headline": ""}))
+        images = []
+        for args in ([], ["--input", str(ignored)]):
+            viz_cli.main(["convert", str(source), "--output-dir", str(tmp_path), *args])
+            output = json.loads(capsys.readouterr().out)
+            with Image.open(output["path"]) as img:
+                images.append(img.tobytes())
+        assert "['emotion']" in output["warnings"][0]
+        assert images[0] == images[1]
+
     def test_overlay_draws_text(self):
         plain = add_market_overlay(Image.new("RGB", (400, 200)), {})
         text = {"headline": "大盘", "metrics": ["BTC ₿1"], "timestamp": "2026"}
@@ -674,6 +703,22 @@ def table(text):
 
 def names(text):
     return re.findall(r"`(\w+)`", text)
+
+
+def names_with_dashes(text):
+    return re.findall(r"`(--[\w-]+)`", text)
+
+
+def parser_options(command):
+    """一个子命令的长选项 - The long options of one subcommand"""
+    commands = next(a for a in viz_cli.build_parser()._actions if a.dest == "command")
+    actions = commands.choices[command]._actions
+    return {o for a in actions for o in a.option_strings if o.startswith("--")} - {"--help"}
+
+
+def viz_cli_capabilities(capsys):
+    viz_cli.main(["capabilities"])
+    return json.loads(capsys.readouterr().out)
 
 
 def params_with_defaults(cell):
@@ -864,6 +909,137 @@ class TestDocs:
             output = cli(capsys, tmp_path, payload)
             assert output["status"] == "ok" and "warnings" not in output, (example, output)
         assert examples or path.endswith("STYLES.md")
+
+    @pytest.mark.parametrize(
+        "path,sentence",
+        [
+            ("README.md", "with VIZ {}:"),
+            ("docs/ai-integration.md", "本文对应 VIZ {}，"),
+            ("skills/viz-ascii-art/SKILL.md", "This skill describes VIZ {}."),
+        ],
+    )
+    def test_docs_describe_this_version(self, path, sentence):
+        """每次发版都要更新 README、API 说明和 skill - Part of every release, see AGENTS.md
+
+        失败时先照 AGENTS.md 的发版步骤核对这个文件，再改里面的版本号。
+        When this fails, check the file as the release steps in AGENTS.md say, then set its version.
+        """
+        assert sentence.format(__version__) in doc(path)
+
+    def test_every_input_field_is_documented(self):
+        fields = set(viz_cli._INPUT_SCHEMA)
+        text = doc("docs/ai-integration.md").split("## 输入协议")[1].split("## 情绪系统")[0]
+        assert fields <= {name for row in table(text) for name in names(row[0])}
+        assert fields <= set(names(doc("skills/viz-ascii-art/SKILL.md")))
+        vocabulary = section(doc("docs/ai-integration.md"), "视觉词汇覆盖")
+        assert [names(row[0])[0] for row in table(vocabulary)] == list(_VOCABULARY_FIELDS)
+
+    def test_output_settings_match_the_code(self):
+        text = section(reference("VISUAL_OPTIONS"), "Output Settings")
+        rows = {tuple(names(row[0])): row[1:3] for row in table(text)}
+        assert rows.pop(("seed",)) == ["random", "any integer"]
+        assert rows.pop(("video",))[0] == rows.pop(("mp4",))[0] == "false"
+        for fields, (default, span) in rows.items():
+            low, high = map(float, span.split("-"))
+            for field in fields:
+                # 尺寸不给时由画布决定，是 None - Sizes are None until the canvas is chosen
+                assert (make_content({})[field] or 1080) == float(default), field
+                assert make_content({field: 0})[field] == low, field
+                assert make_content({field: 10**6})[field] == high, field
+                assert f"({span}, default {default})" in viz_cli._INPUT_SCHEMA[field], field
+        limits = re.findall(r"(\d+) (?:characters )?for (?:each of the )?`(\w+)`", text)
+        assert {name for _, name in limits} == {"headline", "title", "body", "metrics"}
+        for limit, name in limits:
+            long = "x" * 1000
+            kept = make_content({name: [long] if name == "metrics" else long})[name]
+            kept = kept[0] if name == "metrics" else kept
+            assert len(kept.removesuffix("...")) == int(limit), name
+            assert f"up to {limit}" in viz_cli._INPUT_SCHEMA[name], name
+
+    def test_command_line_table_matches_the_parser(self):
+        """文档说清哪些字段没有对应的选项 - The docs say which fields have no option"""
+        options = parser_options("generate")
+        fields = {name: "--" + name.replace("_", "-") for name in viz_cli._INPUT_SCHEMA}
+        without = {name for name, option in fields.items() if option not in options}
+        text = doc("docs/ai-integration.md").split("| JSON 字段 | CLI |")[1].split("\n\n")[0]
+        rows = dict(line.strip("| ").split(" | ") for line in text.splitlines()[2:])
+        assert rows.pop("`body`") == "`--text`" and "--text" in options
+        json_only = next(names(k) for k, v in rows.items() if v.startswith("没有对应选项"))
+        assert set(json_only) == without - {"body"}
+
+    def test_convert_options_match_the_code(self, tmp_path, capsys):
+        options = parser_options("convert")
+        assert set(viz_cli._CONVERT_OPTIONS) == options | {"image"}
+        text = section(reference("VISUAL_OPTIONS"), "Image Conversion")
+        rows = {names_with_dashes(row[0])[0]: row[1:] for row in table(text)}
+        assert set(rows) == options - {"--output-dir", "--input"}
+        assert set(names(rows["--charset"][1])) == set(CHAR_SETS)
+
+        source = tmp_path / "in.png"
+        Image.linear_gradient("L").save(source)
+        images = []
+        for args in ([], [x for name, row in rows.items() for x in (name, row[0].strip("`"))]):
+            viz_cli.main(["convert", str(source), *args, "--output-dir", str(tmp_path)])
+            output = json.loads(capsys.readouterr().out)
+            assert set(output) <= set(viz_cli_capabilities(capsys)["output_schema"]["convert"])
+            with Image.open(output["path"]) as img:
+                assert img.width == int(256 * float(rows["--scale"][0])) * 8
+                images.append(img.tobytes())
+        assert images[0] == images[1]
+
+    def test_output_schema_names_every_key(self, tmp_path, capsys):
+        schema = viz_cli_capabilities(capsys)["output_schema"]
+        fine = cli(capsys, tmp_path, {"emotion": "joy", "colour": 1})
+        wrong = cli(capsys, tmp_path, {"layout": "nope"})
+        assert set(fine) == set(schema["generate"])
+        assert set(wrong) == set(schema["error"])
+        for path in ("docs/ai-integration.md", "skills/viz-ascii-art/SKILL.md"):
+            assert {"warnings", "errors", "message"} <= set(names(doc(path))), path
+
+    @pytest.mark.skipif(
+        not (sys.platform.startswith("linux") and os.path.isdir(os.path.join(_ROOT, "assets"))),
+        reason="one platform is enough, and the sdist has no assets",
+    )
+    def test_readme_pictures_are_what_their_commands_render(self, tmp_path, capsys):
+        """画面变了就要重出 README 的图 - Render assets/example-* again when pictures change"""
+        assets = {
+            "joy": "example-joy.png",
+            "panic": "example-panic.gif",
+            "love": "example-love-blocks.png",
+            "love-chars": "example-love-characters.png",
+        }
+        readme = doc("README.md")
+        shown = {n for n in os.listdir(os.path.join(_ROOT, "assets")) if n.startswith("example-")}
+        assert shown == set(assets.values()) == set(re.findall(r"/assets/([\w.-]+)", readme))
+        for folder, asset in assets.items():
+            command = re.search(rf"^viz (generate .*) --output-dir \./runs/{folder}$", readme, re.M)
+            viz_cli.main([*shlex.split(command[1]), "--output-dir", str(tmp_path)])
+            path = json.loads(capsys.readouterr().out)["results"][0]["path"]
+            with Image.open(path) as new, Image.open(os.path.join(_ROOT, "assets", asset)) as old:
+                assert (new.size, new.n_frames) == (old.size, old.n_frames), asset
+                for a, b in zip(ImageSequence.Iterator(new), ImageSequence.Iterator(old)):
+                    difference = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
+                    assert max(ImageStat.Stat(difference).mean) < 1, asset
+
+    def test_documented_imports_work(self):
+        """文档和 docstring 里的 import 都能用 - Imports in the docs and docstrings resolve"""
+        paths = [f"docs/{n}" for n in sorted(os.listdir(os.path.join(_ROOT, "docs"))) if n.endswith(".md")]
+        for package in ("procedural", "lib"):
+            for folder, _, files in os.walk(os.path.join(_ROOT, package)):
+                paths += [os.path.relpath(os.path.join(folder, n), _ROOT) for n in files if n.endswith(".py")]
+        found = 0
+        for path in paths:
+            pattern = r"^ *from ((?:viz\.)?(?:procedural|lib)[\w.]*) import (\w+(?:, \w+)*)$"
+            for module, imported in re.findall(pattern, doc(path), flags=re.M):
+                if path.endswith(".py") and module.startswith("viz."):
+                    # 真正的回退导入在 except 里 - Real fallback imports stand in an except block
+                    assert re.search(rf"except ImportError:\n(?: +.*\n)*? +from {re.escape(module)} ", doc(path)), path
+                    continue
+                for name in imported.split(", "):
+                    found += 1
+                    if not hasattr(importlib.import_module(module), name):
+                        importlib.import_module(f"{module}.{name}")
+        assert found > 50
 
     def test_face_count(self):
         faces = sum(len(v) for v in KAOMOJI_SINGLE.values())

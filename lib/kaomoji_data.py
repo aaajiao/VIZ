@@ -11,7 +11,7 @@ Provides single-line and multiline kaomoji formats with mood categories.
     负面 (Negative):  sad, angry, anxiety, fear, panic, disappointed, lonely
     中性 (Neutral):   neutral, confused, surprised, sleepy, thinking,
                       embarrassed, bored
-    经典 (Classic):   bull (= happy 别名), bear (= sad 别名)
+    经典 (Classic):   bull (正面情绪精选), bear (负面情绪精选)
 """
 
 # ========== 单行颜文字格式 ==========

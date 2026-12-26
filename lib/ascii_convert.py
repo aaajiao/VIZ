@@ -63,6 +63,9 @@ def image_to_ascii_art(
         brightness: 亮度
         bg_color: 背景色
         custom_font: 自定义字体路径
+
+    Returns:
+        (PIL Image, 字符画文本)：文本每行对应一行字符，以换行符结尾
     """
     # 加载图像
     if isinstance(image_path_or_obj, str):

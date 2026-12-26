@@ -6,7 +6,7 @@
 
 用法::
 
-    from viz.procedural.core.noise import ValueNoise
+    from procedural.core.noise import ValueNoise
 
     noise = ValueNoise(seed=42)
     v = noise(1.5, 2.3)    # 返回 0.0 ~ 1.0

@@ -41,15 +41,22 @@ Complete VAD (Valence-Arousal-Dominance) values for all 34 emotions.
 
 ## VAD Dimensions
 
-- **Valence** (-1 to +1): Negative ↔ Positive
-- **Arousal** (-1 to +1): Calm ↔ Excited
-- **Dominance** (-1 to +1): Submissive ↔ Dominant
+- **Valence** (-1 to +1): Negative ↔ Positive. Colors go from cold to warm
+- **Arousal** (-1 to +1): Calm ↔ Excited. The picture gets brighter and the animation faster
+- **Dominance** (-1 to +1): Submissive ↔ Dominant. A large face in the centre gets more likely, and the parameters of the patterns vary more widely
+
+These are tendencies. The seed picks the effect, the layout and the palette, and the emotion only tilts those choices.
+
+Quiet emotions such as `calm`, `sadness` and `apathy` are drawn darker than lively ones, but never so dark that the pattern is lost. No field sets the brightness directly. For a brighter calm picture, raise arousal and valence with `vad`, for example `[0.7, 0.2, 0.4]`, or set `char_size`.
 
 ## Custom VAD
 
-Specify directly via `vad` field:
+Give the three values directly, as a list or as a string:
+
 ```json
 {"vad": [0.8, -0.3, 0.5]}
-// or
+```
+
+```json
 {"vad": "0.8,-0.3,0.5"}
 ```

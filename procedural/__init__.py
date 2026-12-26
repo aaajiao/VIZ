@@ -8,7 +8,7 @@ Public API::
 
     from procedural import Context, Cell, Buffer, Effect
     from procedural import ParamSpec, resolve_params, create_rng
-    from procedural.core import Vec2, noise2d, plasma, sdf_circle
+    from procedural.core import Vec2, ValueNoise, sd_circle
 
 核心概念:
 - Context: 渲染上下文 (尺寸、时间、随机种子、参数)

@@ -15,6 +15,7 @@
 | ColorSpace | `procedural/flexible/color_space.py` | 连续颜色空间（取代固定调色板） |
 | Modulator | `procedural/flexible/modulator.py` | 噪声调制器（参数随时间漂移） |
 | Grammar | `procedural/flexible/grammar.py` | 随机文法（组合爆炸式的场景规格） |
+| Decorations | `procedural/flexible/decorations.py` | 装饰精灵（角、边、边框、网格、电路板） |
 | CPPN | `procedural/flexible/cppn.py` | 神经网络图案生成 |
 | Pipeline | `procedural/flexible/pipeline.py` | 编排所有模块的主管线 |
 
@@ -38,7 +39,7 @@
 
 ### text_to_emotion()
 
-找出文本里的情绪词，按强度加权平均 VAD：
+找出文本里的情绪词，把它们的 VAD 相加、除以词数的平方根，再用 tanh 压到 (-1, 1)。所以单个词的结果比词典里的值弱一些，同方向的词越多，情绪越强：
 
 ```python
 ev = text_to_emotion("市场暴跌 恐慌蔓延")
@@ -52,26 +53,18 @@ ev = text_to_emotion("市场暴跌 恐慌蔓延")
 
 ### to_visual_params()
 
-将 VAD 向量映射为 16 个连续视觉参数：
+将 VAD 向量映射为连续视觉参数。管线只读下面这些，加上 V、A、D 本身：
 
-| 参数 | 映射关系 |
-|------|----------|
-| `warmth` | valence 越高越暖 |
-| `saturation` | arousal 越高越饱和 |
-| `brightness` | arousal 主导，valence 辅助：越安静越暗，但不会暗到看不见（见[亮度下限](#亮度下限)） |
-| `frequency` | arousal 越高频率越高 |
-| `speed` | arousal 越高速度越快 |
-| `complexity` | |arousal| 越大越复杂 |
-| `density` | arousal 越高越密集 |
-| `turbulence` | arousal 高 + valence 低时开启 |
-| `contrast` | dominance 越高对比越强 |
-| `energy` | 综合 arousal + |valence| |
-| `structure` | dominance 映射 |
-| `intensity` | magnitude 强度 |
-| `float_amp` | arousal 反向（平静 → 大浮动） |
-| `breath_amp` | arousal 正向 |
-| `animation_speed` | arousal 正向 |
-| `octaves` | complexity 映射 |
+| 参数 | 映射关系 | 用在哪里 |
+|------|----------|----------|
+| `warmth` | valence 越高越暖 | 调色板 |
+| `saturation` | 主要看 valence 的绝对值，arousal 的绝对值辅助 | 背景颜色 |
+| `brightness` | arousal 主导，valence、dominance 辅助：越安静越暗，但不会暗到看不见（见[亮度下限](#亮度下限)） | 背景亮度 |
+| `energy` | arousal | 效果参数的范围、叠加概率、颜文字数量、动画幅度和速度 |
+| `structure` | dominance | 效果参数的范围、中心颜文字的概率 |
+| `intensity` | 向量长度 | 颜文字大小、精灵的饱和度 |
+
+返回的字典里还有 `frequency`、`speed`、`complexity`、`octaves`、`turbulence`、`density`、`contrast`、`float_amp`、`breath_amp`、`animation_speed`，渲染时不读它们：效果参数和对比度由文法按种子随机选。
 
 ### 亮度下限
 
@@ -83,7 +76,7 @@ ev = text_to_emotion("市场暴跌 恐慌蔓延")
 
 ```python
 ev1.lerp(ev2, t=0.5)         # 线性插值
-ev1.slerp(ev2, t=0.5)        # 球面插值
+ev1.slerp(ev2, t=0.5)        # 球面插值：方向沿球面走，长度线性过渡
 ev1.distance(ev2)             # 欧几里得距离
 ev1.magnitude()               # 向量长度
 blend_emotions([ev1, ev2], [0.7, 0.3])  # 加权混合
@@ -169,12 +162,11 @@ mp.add("frequency", base=0.05, amplitude=0.02, speed=0.3)
 mp.add("warmth", base=0.7, amplitude=0.1, speed=0.2)
 
 params = mp.sample(t=1.5)
-# → {"frequency": 0.053, "warmth": 0.68, ...}
+# → {"frequency": 0.040, "warmth": 0.692}
 ```
 
 - 批量管理多个调制参数
-- 视频模式：`t` 随帧推进，参数自然漂移
-- 静态模式：`t=0` 也有微妙变化
+- `NoiseModulator` 和 `ModulatedParams` 是独立工具，管线不用它们。管线的漂移由同一文件里的 `modulate_visual_params()` 完成：单帧按种子偏移情绪参数，视频里让效果的浮点参数缓慢变化，强度是 `FlexiblePipeline(drift_amount=...)`
 
 ---
 
@@ -199,6 +191,7 @@ class SceneSpec:
 
     # 布局
     layout_type: str            # random_scatter/grid_jitter/spiral/force_directed/preset
+    layout_count: int           # 布局生成几个位置，颜文字不会比它多
     kaomoji_count: int          # 颜文字数量（2-12）
     kaomoji_size_range: tuple   # 大小范围
     has_central_kaomoji: bool   # 是否有中心大颜文字
@@ -208,7 +201,7 @@ class SceneSpec:
     text_elements: list         # 氛围文字列表
     particle_chars: str         # 粒子字符集
     decoration_style: str       # corners/edges/scattered/minimal/none/frame/grid_lines/circuit
-    decoration_chars: str       # 装饰字符 (含 box-drawing)
+    decoration_chars: list[str] # 装饰字符 (含 box-drawing)
 
     # 动画
     animations: list            # 动画模板
@@ -218,8 +211,9 @@ class SceneSpec:
     # 后处理
     gradient_name: str          # ASCII 字符梯度
     char_size: int | None       # 背景字符高度，None 为色块；文法不会自己选
-    sharpen: bool               # 锐化
-    contrast: float             # 对比度
+    postprocess_spec: dict      # 放大之后的滤镜：filter_mode/contrast/blur_radius/brightness_adjust
+    sharpen: bool               # 没有 postprocess_spec 时才用，文法总会填 postprocess_spec
+    contrast: float             # 同上
     warmth: float               # 色温
     saturation: float           # 饱和度
     brightness: float           # 颜文字和文字的亮度
@@ -237,7 +231,8 @@ class SceneSpec:
     # 背景填充 (第二渲染通道)
     bg_fill_spec: dict[str, Any]    # bg_fill 完整规格 (effect/transforms/postfx/mask/color)
     palette: list | None            # 16 色调色板，默认按 seed 生成；命名方案和自定义调色板也放在这里
-    color_scheme: str | None        # 颜色方案名 (heat/rainbow/cool/matrix/plasma/ocean/fire)
+    palette_forced: bool            # 调色板是用户指定的，自带配色的效果也要服从
+    color_scheme: str               # 颜色方案名，默认 "heat"；实际上色用 palette
 ```
 
 ### 产生规则
@@ -269,13 +264,13 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
 
 辅助方法 `_jitter(base, amount, lo, hi)` 在基础值附近添加高斯随机偏移（σ = amount × 0.6），用于所有连续参数的微调。
 
-**导演模式覆盖**：CLI 参数（`--style`、`--transforms`、`--postfx`、`--composition`、`--mask`、`--variant`、`--color-scheme`）可精确覆盖文法的自动选择。Style 预设提供 8 种策划好的 Director Mode 组合（geometric/organic/retro/psychedelic/minimal/brutal/ethereal/glitch）。覆盖在 `_apply_overrides()` 中执行，完全替换文法选择的对应字段，没有覆盖的部分保持该 seed 原来的选择。换了效果时，参数会按新效果重新生成。补全覆盖所需的随机选择使用各自独立的随机流，不影响其他部分。
+**导演模式覆盖**：效果、变体、效果参数、布局、装饰、梯度、字符大小、配色、叠加层、变换、后处理、合成模式和遮罩都可以精确指定，选项见 [VISUAL_OPTIONS.md](../skills/viz-ascii-art/references/VISUAL_OPTIONS.md) 和 [COMPOSITION.md](../skills/viz-ascii-art/references/COMPOSITION.md)。`--style` 由 `viz.py` 先用 `resolve_style()` 展开成其中几项，明确给出的选项优先；管线本身不认识 `style`。覆盖在 `_apply_overrides()` 中执行，完全替换文法选择的对应字段，没有覆盖的部分保持该 seed 原来的选择。换了效果时，参数会按新效果重新生成。补全覆盖所需的随机选择使用各自独立的随机流，不影响其他部分。
 
 每个效果可用的参数在 `procedural/effects/params.py`，变体说明见 [composition.md](composition.md#4-structural-variants结构变体)。
 
 ### 组合空间
 
-理论离散组合：17 bg × 86 variants × 7 overlay × 4 blend × 5 composition × 6 mask × 128 postfx × 9 transform × 5 layout × 73 gradient × 8 deco × 70 chars × 13 bg_fill effect × ~5 variant × ~20 transform × 7 postfx × 6 mask × 8 color ≈ **数千亿** 种。加上连续参数（warmth, saturation, deformation, ...）→ 无限变体。详见 [composition.md](composition.md#8-combinatorial-impact)。
+离散选择相乘已经远远超过能看完的数量，加上连续参数（warmth, saturation, deformation, ...）→ 无限变体。各层的选项数见 [composition.md](composition.md#8-combinatorial-impact)。
 
 ---
 
@@ -305,7 +300,7 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
   EmotionVector (VAD 连续空间)
         │
         ▼
-  to_visual_params() → 16 参数字典
+  to_visual_params() → 参数字典
         │
         ▼
   VisualGrammar.generate() → SceneSpec
@@ -346,7 +341,9 @@ v0.8.0 起，所有离散选择采用**近均匀随机**，情绪参数仅提供
 ### 主要方法
 
 ```python
-pipe = FlexiblePipeline(seed=42)
+from procedural.flexible import FlexiblePipeline
+
+pipe = FlexiblePipeline()
 
 # 单帧（纯视觉）
 img = pipe.generate(
@@ -386,6 +383,8 @@ if mp4.error:
 imgs = pipe.generate_variants(text="neutral", count=5)
 ```
 
+`generate()` 的全部参数，包括 `overrides` 的键名，见它的 docstring。不给 `seed` 时每次调用都是新的一张图。
+
 ### _build_sprites() 精灵构建
 
 所有坐标都是中心点。字号、间距和边距按 1080 的画布设计，其他尺寸按短边等比缩放，所以 540 的预览和 1080 的成图布局相同。
@@ -411,11 +410,24 @@ imgs = pipe.generate_variants(text="neutral", count=5)
 
 `_mood_from_valence_arousal()` 按 valence 分段、再按 arousal 高低，给出 3-4 种候选情绪，每张脸从中随机选一种。`vocabulary.kaomoji_moods` 会替换候选列表。对照表见 [kaomoji.md](kaomoji.md)。
 
-### 关键常量
+### 构造参数
 
-- `internal_size`：160 × 160（低分辨率渲染）
-- `output_size`：默认 1080 × 1080（可通过 `width`/`height` 配置，120-3840px）
-- `drift_amount`：0.2-0.3（参数漂移强度）
+- `seed`：不给 `generate(seed=...)` 时，用它派生出每张图的种子。它本身不是图的种子
+- `output_size`：成图尺寸 `(宽, 高)`，默认 1080 × 1080。`--width`/`--height` 和它们的范围检查只在 CLI 里
+- `internal_size`：渲染用的 Buffer，默认 160 × 160，**不会跟着 `output_size` 变**。CLI 用输出尺寸 ÷ 6.75（最小 40）。要和 CLI 得到同一张图，或者画布不是正方形时，自己算好传进去
+- `drift_amount`：参数漂移强度，0 为不漂移，默认 0.2。单帧也受它影响
+
+```python
+from procedural.flexible import FlexiblePipeline
+
+size = (540, 960)
+pipe = FlexiblePipeline(
+    output_size=size,
+    internal_size=tuple(max(40, round(side / 6.75)) for side in size),
+)
+# 和 viz generate --emotion joy --seed 42 --width 540 --height 960 相同
+img = pipe.generate(emotion="joy", seed=42)
+```
 
 ---
 
@@ -432,8 +444,10 @@ content = make_content({
     'headline': 'DOW +600',       # 主标题
     'metrics': ['BTC: $92k'],     # 指标列表
     'timestamp': '2026-02-03',    # 时间戳
-    'body': 'Markets rally...',   # 正文
+    'body': 'Markets rally...',   # 正文，不画在图上；CLI 用它推断情绪，直接调用管线时没有作用
 })
+# 没写 timestamp 时 make_content() 填当前时间，图每分钟都不同；要可复现就写明，或传 None 不画
+# 标题不在 content 里，用 generate(title=...)
 
 if content_has_data(content):
     # headline/metrics/body 中至少有一项非空
@@ -447,7 +461,7 @@ if content_has_data(content):
 | 内容字段 | 放置策略 |
 |----------|----------|
 | `headline` | 5 种位置概率分布（中上、中央、底部、左上角、右下角） |
-| `metrics` | 聚集或散布放置，右下偏多 |
+| `metrics` | 竖排成一组，或散布在各处。只画前 4 条，多出的由 CLI 写进 `warnings`，直接调用管线时没有提示 |
 | `timestamp` | 4 种角落/底部位置 |
 | `vocabulary.ambient_words` | 随机散布到 `text_elements` 中 |
 
@@ -459,7 +473,7 @@ SceneSpec 新增字段：`content_headline`, `content_metrics`, `content_timesta
 
 `lib/content.py::make_content()`
 
-情感系统自动驱动所有视觉选择（粒子、颜文字、装饰）。AI 可通过 `vocabulary` 字段覆盖任意部分，字段含义见 [ai-integration.md](ai-integration.md#视觉词汇覆盖-vocabulary-overrides)。
+默认由情绪决定颜文字的心情，由种子决定粒子和装饰字符。`vocabulary` 字段可以覆盖任意部分，字段含义见 [ai-integration.md](ai-integration.md#视觉词汇覆盖-vocabulary-overrides)。
 
 ### Vocabulary 如何影响渲染
 
@@ -467,4 +481,4 @@ SceneSpec 新增字段：`content_headline`, `content_metrics`, `content_timesta
 2. **颜文字情绪** → `SceneSpec.kaomoji_mood_overrides`（覆盖 VAD 推断的情绪池）
 3. **装饰字符** → `SceneSpec.decoration_chars`
 
-不传 vocabulary 时，文法系统根据 VAD 情感向量自动选择所有视觉词汇。完整可用资产清单通过 `python3 viz.py capabilities --format json` 查询。
+完整可用资产清单通过 `viz capabilities --format json` 查询。

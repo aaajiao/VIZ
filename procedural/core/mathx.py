@@ -6,7 +6,7 @@ GLSL 风格数学函数 - 移植自 play.core v1.1 src/modules/num.js
 
 用法::
 
-    from viz.procedural.core.mathx import clamp, mix, smoothstep, map_range, fract
+    from procedural.core.mathx import clamp, mix, smoothstep, map_range, fract
 
     smoothstep(0, 1, 0.5)       # ~0.5 (平滑插值)
     map_range(50, 0, 100, 0, 1) # 0.5  (范围映射)

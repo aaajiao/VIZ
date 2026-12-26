@@ -31,7 +31,7 @@ The composition system provides four composable layers of structural transformat
                         ┌─────────────────────────┐
                         │   bg_fill 第二渲染通道    │
                         │   procedural/bg_fill.py  │
-                        │   (~750k 纹理组合)       │
+                        │   (~160k 纹理组合)       │
                         └────────────┬────────────┘
                                      │
                                      ▼
@@ -58,7 +58,7 @@ The composition system provides four composable layers of structural transformat
 
 `procedural/transforms.py`
 
-坐标变换函数将像素坐标归一化为 UV `[0,1]` 后做几何变换，再转回像素坐标传给内部效果的 `main()` 方法。变换按列表顺序依次链式应用。
+坐标变换函数将像素坐标归一化为 UV `[0,1]` 后做几何变换，再转回像素坐标传给内部效果的 `main()` 方法。坐标按列表顺序依次变换，所以画面上列表里的第一个变换在最外层：`[tile, kaleidoscope]` 是一格格的万花筒，`[kaleidoscope, tile]` 是把平铺图案放进一个万花筒。
 
 注册表是 `TRANSFORM_REGISTRY`，共 9 种，[名称和参数](../skills/viz-ascii-art/references/COMPOSITION.md#domain-transforms-9-auto-selected)。
 
@@ -76,11 +76,13 @@ The composition system provides four composable layers of structural transformat
 
 `procedural/masks.py`
 
-空间遮罩为双效果合成提供逐像素的混合权重。`char_idx` 值 0-9 编码混合权重（0 = effect_a, 9 = effect_b）。
+空间遮罩决定双效果合成时每个像素偏向哪个效果。`char_idx` 0 = effect_a，9 = effect_b。`MaskedCompositeEffect` 再按 `threshold` 和 `softness` 做一次 smoothstep 得到最终的混合权重，所以过渡带比遮罩本身窄。
+
+变换包在合成之后，所以会连遮罩的边界一起变形。
 
 注册表是 `MASK_REGISTRY`，共 6 种，[名称、参数和默认值](../skills/viz-ascii-art/references/COMPOSITION.md#spatial-masks-6-auto-selected)。`mask` 字段和 `--mask` 里的参数名不带前缀，传到遮罩类时加上 `mask_`（`MASK_PARAMS`）。
 
-明确指定 `mask` 时，没写的参数用默认值。只指定 `composition` 时，遮罩参数由文法按 seed 生成。
+明确指定 `mask` 时，没写的参数用默认值。`softness` 例外：遮罩本身用它的默认值，合成那一步用 0.2。只指定 `composition` 时，遮罩参数由文法按 seed 生成。
 
 `mask_anim_speed > 0` 且 `ctx.time > 0` 时边界会动，写法是 `"mask": "radial:radius=0.4,anim_speed=1.0"`。
 
@@ -104,7 +106,7 @@ The composition system provides four composable layers of structural transformat
 
 `procedural/effects/variants.py`
 
-为基础效果提供命名参数预设。文法系统按权重选择变体，然后在范围内均匀采样具体参数值。共 17 个效果 x 86 个命名变体。
+为基础效果提供命名参数预设。文法系统按权重选择变体，然后在范围内均匀采样具体参数值。共 17 个效果，合计 86 个命名变体。
 
 [变体名称](../skills/viz-ascii-art/references/COMPOSITION.md#structural-variants-86-named-auto-selected)。变体只是一组参数范围，`params` 里给的值优先于变体的值。
 
@@ -124,11 +126,11 @@ The composition system provides four composable layers of structural transformat
 4. 跑 effect.pre() + 逐像素 main() 填充临时 buffer
 5. （可选）施加 0~1 个 PostFX
 6. （可选）mask 空间调制
-7. char_idx → 归一化 → color scheme 着色 → dim (~30%) → 与 fg 暗色混合 → cell.bg
+7. char_idx → 归一化 → 从背景自己的调色板取色（指定了 `color_scheme` 或 `palette` 时用指定的颜色）→ 压暗到 10%-55%（按 seed）→ 与 fg 暗色按 8:2 混合 → cell.bg
 
 ### 组合空间
 
-13 effect x ~5 variant x ~20 transform 组合 x 7 postfx x 6 mask x 8 color (7 named + continuous) = ~750,000 种离散背景纹理组合，加上连续参数。
+13 种效果共 64 个变体 x 46 种变换组合（0-2 个）x 8 种 PostFX 选择（含不用）x 7 种遮罩选择（含不用）≈ 16 万种离散组合。参数和配色都是连续的，配色每个 seed 单独生成。
 
 ---
 
@@ -174,9 +176,8 @@ v0.8.0 Grammar 采用近均匀随机生成。效果、变换、后处理、蒙�
 ### 综合估算
 
 ```
-17 基础效果
-  x 86 结构变体（含连续参数采样）
-  x 128 PostFX 开关组合
+17 基础效果，共 86 个结构变体（含连续参数采样）
+  x 64 种 PostFX 组合（7 种里取 0-3 个）
   x 9 域变换类型（含连续参数）
   x 5 合成模式
   x 6 空间遮罩类型（含连续参数）

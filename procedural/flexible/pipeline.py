@@ -10,7 +10,7 @@
     EmotionVector (VAD 连续空间)
         ↓
     to_visual_params() (连续参数)
-        ↓  + NoiseModulator (参数漂移)
+        ↓  + modulate_visual_params (参数漂移)
     VisualGrammar.generate() (文法组合)
         ↓
     SceneSpec (完整渲染规格)
@@ -113,8 +113,10 @@ class FlexiblePipeline:
     柔性管线 - 编排所有模块实现千变万化输出
 
     属性:
-        seed: 主随机种子
-        internal_size: 内部渲染分辨率
+        seed: 管线种子。generate() 等方法不给 seed 时，用它派生出每张图的种子，所以连续两次
+            调用得到两张不同的图，也和 `viz generate --seed` 同一个数的图不同。要画指定的种子，
+            把 seed 传给 generate()。generate_variants() 默认直接从这个种子开始数
+        internal_size: 内部渲染分辨率，不会跟着 output_size 变。CLI 用 output_size ÷ 6.75 (最小 40)
         output_size: 输出分辨率
         drift_amount: 参数漂移强度 (0=无漂移, 1=最大)
         warnings: 上一次生成时画不好的内容 - What the last image could not show properly
@@ -152,15 +154,29 @@ class FlexiblePipeline:
         """
         生成单帧可视化
 
-        输入 (三选一):
+        输入 (都给时 emotion_vector 优先，其次 emotion，再次 text):
             text: 文本 (自动推断情绪)
-            emotion: 情绪名称 (如 'joy', 'fear', 'bull')
+            emotion: 情绪名称 (如 'joy', 'fear', 'bull')，不认识的名称按 neutral 处理，不报错
             emotion_vector: 直接提供 VAD 向量
 
         其他参数:
-            seed: 覆盖种子 (不同种子 → 不同变体)
+            seed: 这张图的种子 (不同种子 → 不同变体)
             title: 显示标题文字
             output_path: 自动保存路径
+            content: 要画的内容，键为 headline / metrics / timestamp / vocabulary，见 docs/flexible.md 第 7 节
+            overrides: 覆盖文法的选择。键名和 JSON 输入不完全相同::
+
+                effect, variant, params, layout, decoration, gradient, color_scheme, palette   同 JSON
+                char_size           同 JSON，按 1080 的画布设计，随画布缩放
+                overlay             {"effect", "blend", "mix"}，blend 用大写 ("SCREEN")
+                domain_transforms   JSON 的 transforms，写成 [{"type": "kaleidoscope", "segments": 6}]
+                postfx_chain        JSON 的 postfx，写成 [{"type": "vignette", "strength": 0.5}]
+                composition_mode    JSON 的 composition
+                mask_type           JSON 的 mask 的类型
+                mask_params         遮罩参数，键名带 mask_ 前缀 ({"mask_radius": 0.3})
+
+        这里不校验 overrides：不认识的键被忽略，不会有警告；校验只在 viz.py 里。
+        没有 style 键，要用 procedural.style_presets.resolve_style(name, seed, overrides) 展开。
 
         返回:
             PIL Image

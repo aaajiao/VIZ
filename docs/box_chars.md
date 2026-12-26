@@ -78,6 +78,8 @@ char = gradient[int(value * (len(gradient) - 1))]
 | Box-Drawing | 20 | `box_density` | ` ·┈┄─━░▒▓█` |
 | 几何/点阵 | 14 | `braille_density` | ` ⠁⠃⠇⡇⣇⣧⣷⣿` |
 | 文字/排版 | 15 | `punctuation` | ` .',:";¡!¿?*%‰&#@█` |
+| 星星/箭头 | 4 | `arrows_flow` | ` ·←→↗↘↔↑↓↕█` |
+| CP437/其他符号 | 2 | `cp437_retro` | ` ·►◄♪•☼♦♣♫♠♥◘█` |
 | 混合表现力 | 5 | `cyber` | ` ·-=≡░▒▓█` |
 
 全部名称见 [VISUAL_OPTIONS.md](../skills/viz-ascii-art/references/VISUAL_OPTIONS.md#ascii-gradients-73)。
@@ -92,7 +94,7 @@ char = gradient[int(value * (len(gradient) - 1))]
 
 默认画法里每个字符只占一个像素，再放大成色块，梯度只影响明暗。给了 `char_size` 时改由 `renderer.py` 的 `draw_characters()` 画：
 
-1. 场景照常渲染成 160×160 的 Buffer，再按面积平均到字符网格上，所以构图和默认画法一样。颜色按墨量加权，空白格的颜色不会混进来。
+1. 场景照常渲染成 Buffer（1080 像素时是 160×160），再按面积平均到字符网格上，所以构图和默认画法一样。颜色按墨量加权，空白格的颜色不会混进来。
 2. 半角字符的格子是 1:2。梯度里有全角字形时（`stars_density`、`sparkles`、`misc_symbols`、`geo_misc`）用正方形格子，半角字符写两遍填满。
 3. 不用梯度末尾的实心块 `█`，因为它没有字形可看。
 4. 每个字符都比自己的格子亮一截，很暗的画面里也看得见；整体明暗层次不变。
@@ -129,5 +131,5 @@ bs = get_border_set("double")
 
 Grammar 从 `CHARSETS`/`BORDER_SETS` 构建装饰字符池和粒子字符池：
 
-- **装饰字符** (`_choose_decoration_chars()`): 70+ 种组合，按 energy/structure/warmth 分为 8 个池
-- **粒子字符** (`_choose_particle_chars()`): 30+ 组字符，7 个池（经典/几何/box/方块/盲文/星星/箭头）
+- **装饰字符** (`_choose_decoration_chars()`): 8 个池共 51 种组合，energy 和 warmth 影响选到各个池的概率
+- **粒子字符** (`_choose_particle_chars()`): 7 个池共 30 组字符（经典/几何/box/方块/盲文/星星/箭头），同样受 energy 和 warmth 影响

@@ -1,19 +1,35 @@
 ---
 name: viz-ascii-art
-description: "Generate ASCII art visualizations with kaomoji, procedural effects, and emotion-driven styles. Renders 1080x1080 PNG/GIF/MP4 (variable resolution up to 3840px). Use when users want to create visualizations, ASCII art, emotion-based graphics, or kaomoji art."
+description: "Generate ASCII art images and animations (PNG, GIF, MP4, 120 to 3840 px) with the viz CLI: procedural backgrounds, kaomoji faces, short headlines, and a mood set by one of 34 emotions. Also converts a photo to ASCII art. Use when the user wants ASCII art, kaomoji art, a picture that expresses an emotion, an artistic card for a headline or a few numbers, or an image turned into ASCII. Not for charts: numbers are drawn as text."
 ---
 
 # VIZ ASCII Art Generator
 
 AI handles intent, data, and emotion; VIZ renders ASCII art.
 
-Preferred CLI: `viz` (installed in a Python 3.15+ environment). Repo-local fallback: `uv run --locked viz` after `uv sync --locked --extra dev`; this selects the repository's pinned interpreter and dependencies.
+## Setup
+
+This skill describes VIZ 0.10.0. Run `viz --version` first: it must print that version or a newer one. If `viz` is missing, install the PyPI package `aaajiao-viz` (the package named `viz` is an unrelated project):
+
+```bash
+uv tool install --python 3.15 aaajiao-viz
+# or
+pipx install --python python3.15 aaajiao-viz
+```
+
+Upgrade with `uv tool upgrade --python 3.15 aaajiao-viz`. VIZ needs Python 3.15 or newer. On an older one, plain `pip install` gives you 0.8.0 without an error, and that version silently ignores newer fields such as `char_size`.
+
+In a checkout of the VIZ repository, use `uv run --locked viz` after `uv sync --locked --extra dev`.
 
 ## Protocol
 
 ```bash
-echo '<JSON>' | viz generate --output-dir <dir>
+viz generate --output-dir <dir> <<'EOF'
+<JSON>
+EOF
 ```
+
+The quoted `'EOF'` passes every character unchanged. `echo '<JSON>' | viz generate --output-dir <dir>` is shorter, but breaks on text with an apostrophe. `--input file.json` reads a file instead.
 
 `--output-dir` is **required** for both `generate` and `convert`.
 
@@ -24,28 +40,34 @@ echo '<JSON>' | viz generate --output-dir <dir>
 | `emotion` | string | One of 34 emotions (run `viz capabilities` to list). Unknown names are errors |
 | `headline` | string | Main text overlay |
 | `metrics` | list[str] | Data lines, the first 4 are drawn |
-| `body` | string | Not drawn. Read together with `headline` to infer the emotion when `emotion` and `vad` are absent |
+| `body` | string | Never drawn. Read together with `headline` to infer the emotion when `emotion` and `vad` are absent, otherwise unused |
 | `title` | string | Title overlay |
+| `timestamp` | string / null | Small date line. With `headline`, `metrics` or `body` the current time is drawn unless you give your own text; `null` leaves it out |
 | `vad` | str/list | Direct VAD vector `[V,A,D]` each -1 to +1, wins over `emotion` |
 | `effect` | string | Background effect name |
 | `style` | string | Visual style preset (`geometric`/`organic`/`retro`/`psychedelic`/`minimal`/`brutal`/`ethereal`/`glitch`) |
 | `char_size` | int | Draw the background with readable characters this tall, for example `24`. Without it characters are flat blocks |
 | `seed` | int | Reproducibility seed -- **vary it**, don't always use 42 |
 | `video` | bool | Output GIF animation |
-| `mp4` | bool | Also output MP4 as `mp4_path` (requires FFmpeg; without it `warnings` says why there is none) |
+| `mp4` | bool | Also output MP4 as `mp4_path`, turns on `video` (requires FFmpeg; without it `warnings` says why there is none) |
+| `duration` / `fps` | float / int | Length in seconds and frame rate of the animation |
 | `width` / `height` | int | Output size 120-3840px (default 1080) |
 | `variants` | int | Generate N variants with different seeds |
 
-More fields (overlay, color_scheme, palette, transforms, postfx, composition, mask, variant, params, vocabulary) available for advanced control. See **references/** for details.
+More fields for precise control: `gradient`, `layout`, `decoration`, `color_scheme`, `palette`, `overlay`, `blend_mode`, `overlay_mix`, `transforms`, `postfx`, `composition`, `mask`, `variant`, `params`, `vocabulary`. See **references/** for details; defaults, ranges and length limits are in references/VISUAL_OPTIONS.md.
+
+A still image takes about a second. An animation at 1080x1080 takes 0.5-1 s per frame, so the default clip (3 s at 15 fps) needs about half a minute. Raise the timeout of your command for longer clips, or render 540x540, which is several times faster.
 
 ### Output (stdout JSON)
 
 **Success** (exit code 0):
 ```json
-{"status":"ok","results":[{"path":"./runs/out/viz_20260203_s42.png","seed":42,"format":"png"}],"emotion":"euphoria","vad":[0.9,0.85,0.6],"resolution":[1080,1080]}
+{"status":"ok","results":[{"path":"/abs/runs/out/viz_20260203_120000_s42.png","seed":42,"format":"png"}],"emotion":"euphoria","vad":[0.9,0.85,0.6],"resolution":[1080,1080]}
 ```
 
-**Success with warnings** (exit code 0). Read them: they name every input that was changed or ignored. Not listed: animation params such as `speed`, which only show in a GIF or MP4:
+`path` is absolute. A GIF entry also has `duration` and `fps`. `emotion` is `null` when `vad` or the text set the mood; `vad` is always the vector that was used. A `.json` with the same name is saved next to each image: `viz generate --input <that file> --output-dir <dir>` draws the same image again.
+
+**Success with warnings** (exit code 0). Read them: they name the inputs that were changed or ignored. Not listed: `body` next to `emotion` or `vad`, and animation params such as `speed`, which only show in a GIF or MP4:
 ```json
 {"status":"ok","results":[...],"warnings":["duration clamped from 100.0 to 30.0 (range 0.1-30.0)","unknown input fields ignored: ['colour']"]}
 ```
@@ -55,9 +77,19 @@ More fields (overlay, color_scheme, palette, transforms, postfx, composition, ma
 {"status":"error","message":"Invalid --vad: vad requires exactly 3 values (V,A,D), got 2"}
 ```
 
+When `message` is only `Invalid override values`, an extra `errors` list says which options or parameters are wrong and names the valid ones.
+
 Always check **both** exit code and `status` field. stdout is a single JSON object; progress goes to stderr.
 
-If the command feeding the pipe is slow (over 3 seconds before its first byte), add `--input -` so VIZ waits for it. `--input file.json` reads a file instead of stdin.
+If the command feeding the pipe is slow (over 3 seconds before its first byte), add `--input -` so VIZ waits for it. With CLI options only and nothing piped in, end the command with `</dev/null`: otherwise VIZ may wait 3 seconds for stdin and warn `stdin ignored`. Do not add `--input -` then, it would wait forever.
+
+### Turn a Picture into ASCII Art
+
+```bash
+viz convert photo.jpg --scale 0.06 --output-dir ./runs/photo </dev/null
+```
+
+Prints `{"status":"ok","path":"/abs/runs/photo/convert_20260203_120000.png","size":[1920,1440],"charset":"classic"}`, without `results`. Set `--scale`: the result is `source width x scale x 8` pixels wide, so the default 0.3 makes a 4000 px photo 9600 px wide. All options are in references/VISUAL_OPTIONS.md.
 
 ### Discover Options at Runtime
 
@@ -65,7 +97,7 @@ If the command feeding the pipe is slow (over 3 seconds before its first byte), 
 viz capabilities --format json
 ```
 
-Returns all available emotions, effects, effect parameters with defaults (`effect_params`), gradients, color schemes, layouts, decorations, transforms, postfx, masks, composition modes, variants, and input/output schemas. **Prefer this over hardcoded lists** -- it reflects the installed version.
+Returns all available emotions, effects, effect parameters with defaults (`effect_params`), gradients, color schemes, layouts, decorations, transforms, postfx, masks, composition modes, variants, and input/output schemas. **Prefer this over hardcoded lists** -- it reflects the installed version. Transforms, postfx and masks are listed by name only; their parameters are in references/COMPOSITION.md.
 
 ## Quick Examples
 
@@ -104,8 +136,8 @@ Every seed produces a unique visual: procedural palette, randomized effects, var
 | File | When to load |
 |------|-------------|
 | **references/STYLES.md** | Need style preset details: what each style includes |
-| **references/EMOTIONS.md** | Need VAD values for all 34 emotions or custom VAD usage |
+| **references/EMOTIONS.md** | Need VAD values for all 34 emotions, custom VAD, or a brighter quiet picture |
 | **references/EFFECTS.md** | Need effect parameters, ranges, or overlay/blend details |
 | **references/COMPOSITION.md** | Need Director Mode: transforms, postfx, masks, variants, deformation params |
-| **references/VISUAL_OPTIONS.md** | Need layouts, decorations, gradients, readable characters, color schemes, vocabulary overrides |
+| **references/VISUAL_OPTIONS.md** | Need output settings and limits, layouts, decorations, gradients, readable characters, color schemes, vocabulary overrides, `convert` options |
 | **references/EXAMPLES.md** | Need complete worked examples for various use cases |

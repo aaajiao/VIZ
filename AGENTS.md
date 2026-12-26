@@ -103,6 +103,7 @@ Project metadata lives in `pyproject.toml`; Python 3.15 is the minimum supported
 | New effect variant | `procedural/effects/variants.py` -> VARIANT_REGISTRY dict |
 | Composition mode | `viz.py` -> `_VALID_COMPOSITION_MODES` + `procedural/flexible/grammar.py` -> `_choose_composition_mode()` |
 | New layout/decoration/blend mode | `viz.py` -> `_VALID_LAYOUTS` / `_VALID_DECORATIONS` / `_VALID_BLEND_MODES` (capabilities, argparse, validation auto-sync) |
+| New input field | `viz.py` -> `_INPUT_SCHEMA` + CLI option, `lib/content.py` -> `make_content()`; document it in `docs/ai-integration.md`, `SKILL.md` and `VISUAL_OPTIONS.md` |
 | Names, parameters, defaults and ranges in the docs | `skills/viz-ascii-art/references/`: the only written copy. `docs/` explains how things work and links to it; `TestDocs` in `tests/test_overrides.py` checks every table against the code |
 | Background fill logic | `procedural/bg_fill.py` -> `bg_fill()` |
 | Background fill grammar | `procedural/flexible/grammar.py` -> `_choose_bg_fill_spec()` |
@@ -139,7 +140,13 @@ MP4 uses FFmpeg subprocess (not a Python library). Triggered via `--mp4`, which 
 Release:
 1. Set `__version__` in `viz_version.py`.
 2. In `CHANGELOG.md`, rename `## Unreleased` to `## X.Y.Z - YYYY-MM-DD` and start a new empty `## Unreleased`.
-3. Land both on `main`, then `git tag vX.Y.Z` + `git push origin vX.Y.Z`.
+3. Bring the README, the API and the skill up to date with the new version. This is part of every release: do it without being asked. Go through the changelog entry line by line, and check each change against all three:
+   - **README.md**: features, install steps, commands and sample output. When pictures changed, render `assets/example-*` again with the commands written next to them. Keep `assets/viz_20260211_*`: the PyPI pages of older versions show them.
+   - **API**: `_INPUT_SCHEMA`, `_CONVERT_INPUT_SCHEMA`, `_CONVERT_OPTIONS`, `output_schema` and the `--help` texts in `viz.py`; `docs/ai-integration.md` and the other guides in `docs/`; the docstrings of `FlexiblePipeline` and `Engine`.
+   - **Skill**: `skills/viz-ascii-art/SKILL.md` and its `references/`.
+   - Then set the version that `README.md`, `SKILL.md` and `docs/ai-integration.md` say they describe. Do this last: it states that the file was checked.
+4. Run the full test suite. It fails when one of these files names another version, when an input field, option, default or range is missing from the docs, when an example does not run, or when a README picture is not what its command renders.
+5. Land all of it on `main`, then `git tag vX.Y.Z` + `git push origin vX.Y.Z`.
 
 The `v*` tag triggers `.github/workflows/release.yml`: check that the tag matches the version and that the changelog has an entry -> run `test.yml`, which also builds once -> publish those files to PyPI -> create the GitHub Release with the same files and the changelog entry as its text.
 

@@ -48,6 +48,12 @@ class TestEmotionVector:
         assert result.valence > 0
         assert result.arousal > 0
 
+    def test_slerp_reaches_both_ends(self):
+        joy, calm = VAD_ANCHORS["joy"], VAD_ANCHORS["calm"]
+        for t, expected in ((0.0, joy), (1.0, calm)):
+            assert joy.slerp(calm, t).as_tuple() == pytest.approx(expected.as_tuple())
+        assert joy.slerp(joy, 0.5).as_tuple() == pytest.approx(joy.as_tuple())
+
     def test_distance(self):
         ev1 = EmotionVector(0.0, 0.0, 0.0)
         ev2 = EmotionVector(1.0, 0.0, 0.0)

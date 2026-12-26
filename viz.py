@@ -73,42 +73,65 @@ _NAME_OVERRIDES = (
 )
 
 
-# 输入 JSON 的字段 - Fields of the input JSON
+# generate 的输入 JSON 字段 - Fields of the input JSON of generate
 _INPUT_SCHEMA = {
-    "headline": "string - main title text",
-    "metrics": "list[string] - data metrics to display",
-    "body": "string - text for emotion inference, read together with headline",
+    "headline": "string - main title text, up to 120 characters",
+    "metrics": "list[string] - lines of data, drawn as text; the first 4 are drawn, up to 60 characters each",
+    "body": "string - never drawn; read together with headline to infer the emotion, up to 500 "
+    "characters (--text on the command line)",
     "emotion": "string - emotion name from emotions list; an unknown name is an error",
     "vad": "string 'V,A,D' or [V,A,D] - direct VAD vector, wins over emotion",
-    "timestamp": "string|null - timestamp drawn with headline/metrics/body (default: now, null hides it)",
+    "timestamp": "string|null - small date line, drawn whenever it is given; left out, the current time "
+    "is drawn with headline/metrics/body; null hides it",
     "style": "string - visual style preset (geometric|organic|retro|psychedelic|minimal|brutal|ethereal|glitch)",
     "effect": "string - background effect name",
-    "seed": "int - reproducibility seed",
-    "params": "dict - effect parameters, names and defaults in effect_params",
+    "seed": "int - reproducibility seed (default: random, reported in results)",
+    "params": "dict - effect parameters; names and defaults in effect_params, values of text "
+    "parameters in effect_param_choices",
     "layout": "string - layout algorithm name",
     "decoration": "string - decoration style",
     "gradient": "string - ASCII gradient name",
     "char_size": "int - draw the background with readable characters this tall, in pixels at 1080 "
     "(8-120, try 24); without it every character is one flat block",
     "color_scheme": "string - color scheme name; default means the per-seed palette",
-    "overlay": "dict {effect, blend, mix} or effect name - overlay effect config",
+    "overlay": "dict {effect: name, blend: ADD|SCREEN|OVERLAY|MULTIPLY, mix: 0.0-1.0} or effect name - "
+    "second effect; the seed picks what is left out",
     "vocabulary": "dict - override visual vocabulary {particles, kaomoji_moods, decoration_chars, ambient_words}",
-    "video": "bool - output GIF instead of PNG",
-    "mp4": "bool - also output MP4 (needs FFmpeg), implies video",
-    "duration": "float - GIF duration in seconds (default 3.0)",
-    "fps": "int - frames per second (default 15)",
-    "variants": "int - number of variants to generate",
-    "title": "string - title overlay text",
-    "transforms": "list[str|dict] - domain transform chain, e.g. ['kaleidoscope:segments=6']; [] means none",
-    "postfx": "list[str|dict] - post-FX chain, e.g. ['vignette:strength=0.5']; [] means none",
+    "video": "bool - output GIF instead of PNG (default false)",
+    "mp4": "bool - also output MP4 (needs FFmpeg), implies video (default false)",
+    "duration": "float - animation length in seconds (0.1-30, default 3.0), only with video or mp4",
+    "fps": "int - frames per second (1-60, default 15), only with video or mp4",
+    "variants": "int - number of images, with consecutive seeds (1-20, default 1)",
+    "title": "string - title overlay text, up to 80 characters; not read for the emotion",
+    "transforms": "list[str|dict] - domain transform chain, 'kaleidoscope:segments=6' or "
+    "{type: 'kaleidoscope', segments: 6}; [] means none",
+    "postfx": "list[str|dict] - post-FX chain, 'vignette:strength=0.5' or "
+    "{type: 'vignette', strength: 0.5}; [] means none",
     "blend_mode": "string (ADD|SCREEN|OVERLAY|MULTIPLY) - blend mode for overlay",
     "overlay_mix": "float 0.0-1.0 - overlay mix ratio",
     "composition": "string (blend|masked_split|radial_masked|noise_masked|sdf_masked)",
-    "mask": "string|dict - mask type+params, e.g. 'radial:center_x=0.5,radius=0.3'",
+    "mask": "string|dict - 'radial:center_x=0.5,radius=0.3' or {type: 'radial', radius: 0.3}",
     "variant": "string - force effect variant name, from variants of the effect",
     "palette": "list[[r,g,b], ...] - custom color palette (2+ RGB triplets, 0-255), overrides color_scheme",
     "width": "int - output width in pixels (120-3840, default 1080)",
     "height": "int - output height in pixels (120-3840, default 1080)",
+}
+
+# convert 的输入 JSON 字段和选项 - Fields of the input JSON of convert, and its options
+_CONVERT_INPUT_SCHEMA = {
+    "headline": "string - caption in a dark bar at the bottom",
+    "metrics": "list[string] - drawn on one line under the headline",
+    "timestamp": "string - drawn at the bottom right; without it no time is drawn",
+}
+_CONVERT_OPTIONS = {
+    "image": "path - the picture to convert (positional)",
+    "--charset": "name from charsets_convert (default classic); any other text is used as your own "
+    "characters, sparse to dense, so a misspelt name is not an error",
+    "--scale": "float - characters per source pixel (default 0.3); the output is 8 x scale times as "
+    "wide as the source, so use less for large photos",
+    "--emotion": "bull (green tint) | bear (red tint) | neutral (default)",
+    "--output-dir": "path - required",
+    "--input": "path - read the input JSON from a file, or - to wait for stdin",
 }
 
 
@@ -332,6 +355,9 @@ def _normalize_chain(value, field):
     return chain
 
 
+_ANIMATION_MODES = ("linear", "oscillate", "ping_pong")
+
+
 def _is_number(value):
     """有限数字 - A finite number"""
     return isinstance(value, (int, float)) and math.isfinite(value)
@@ -343,6 +369,8 @@ def _is_animated(value):
         isinstance(value, dict)
         and "base" in value
         and "speed" in value
+        and set(value) <= {"base", "speed", "amp", "mode"}
+        and value.get("mode", "oscillate") in _ANIMATION_MODES
         and all(_is_number(value.get(k, 0)) for k in ("base", "speed", "amp"))
     )
 
@@ -440,7 +468,10 @@ def _validate_overrides(overrides):
                         f"Unknown parameter '{key}' for transform '{t_type}', valid: {accepted}"
                     )
                 elif not (_is_number(val) or _is_animated(val)):
-                    errors.append(f"transform {t_type}.{key} must be a number, got {val!r}")
+                    errors.append(
+                        f"transform {t_type}.{key} must be a number, or an object with base, "
+                        f"speed, optional amp and mode {list(_ANIMATION_MODES)}, got {val!r}"
+                    )
 
     if "postfx_chain" in overrides:
         from procedural.postfx import POSTFX_REGISTRY
@@ -847,6 +878,8 @@ def cmd_generate(args):
             seed = int(raw_seed)
         except (TypeError, ValueError, OverflowError):
             _error_exit(f"Invalid seed: expected an integer, got {raw_seed!r}")
+        if isinstance(raw_seed, float) and seed != raw_seed:
+            content_warnings.append(f"seed changed from {raw_seed} to {seed}: expected an integer")
     else:
         seed = random.randint(0, 999999)
 
@@ -1036,14 +1069,15 @@ def cmd_convert(args):
     warnings: list[str] = []
     overlay_input = _load_input(args.input, warnings)
     if overlay_input:
-        fields = ("headline", "metrics", "timestamp")
+        fields = tuple(_CONVERT_INPUT_SCHEMA)
         unused = sorted(set(overlay_input) - set(fields))
         if unused:
             warnings.append(f"input fields ignored: {unused}, convert draws {list(fields)}")
         content = make_content({k: overlay_input[k] for k in fields if k in overlay_input})
         warnings.extend(content["_warnings"])
         overlay_data = {k: content[k] for k in fields if overlay_input.get(k)}
-        ascii_image = add_market_overlay(ascii_image, overlay_data, warnings=warnings)
+        if any(overlay_data.values()):
+            ascii_image = add_market_overlay(ascii_image, overlay_data, warnings=warnings)
 
     # Save
     output_dir = args.output_dir or os.path.join(_script_dir, "media")
@@ -1090,8 +1124,9 @@ def cmd_capabilities(args):
         "version": __version__,
         "description": "VIZ - ASCII Art Visualization CLI. AI is the brain, VIZ is the paintbrush.",
         "commands": {
-            "generate": "Generate 1080x1080 PNG/GIF visualization",
-            "convert": "Convert image to ASCII art",
+            "generate": "Generate a PNG, GIF or MP4 visualization (default 1080x1080) from the fields "
+            "in input_schema, read as JSON from stdin or --input",
+            "convert": "Convert an image file to ASCII art, see options_convert and input_schema_convert",
             "capabilities": "This command - list all options",
         },
         "emotions": {
@@ -1122,22 +1157,31 @@ def cmd_capabilities(args):
         },
         "charsets_convert": list(CHAR_SETS),
         "input_schema": _INPUT_SCHEMA,
+        "input_schema_convert": _CONVERT_INPUT_SCHEMA,
+        "options_convert": _CONVERT_OPTIONS,
         "output_schema": {
             "generate": {
-                "status": "string (ok|error)",
+                "status": "ok",
                 "results": "list[{path, seed, format, duration, fps, mp4_path}] - always an array, even "
-                "for single result; duration and fps only for GIF, mp4_path only when an MP4 was made",
-                "emotion": "string|null - emotion name, null when vad or text set the mood",
+                "for single result; format is png or gif, paths are absolute; duration and fps only "
+                "for GIF, mp4_path only when an MP4 was made",
+                "emotion": "string|null - emotion name; null when vad or text set the mood, or nothing did",
                 "vad": "[V, A, D] - the emotion vector used",
                 "resolution": "[width, height] - actual output resolution",
                 "warnings": "list[string]|absent - inputs that were changed or ignored",
             },
             "convert": {
-                "status": "string (ok|error)",
+                "status": "ok",
                 "path": "string - absolute path to output PNG",
                 "size": "[width, height] - output image dimensions",
                 "charset": "string - character set used",
                 "warnings": "list[string]|absent - inputs that were changed or ignored",
+            },
+            "error": {
+                "status": "error",
+                "message": "string - what went wrong; every command exits with code 1",
+                "errors": "list[string]|absent - one entry per wrong option, with the valid names; "
+                "message is then only 'Invalid override values'",
             },
         },
     }
@@ -1166,6 +1210,19 @@ def cmd_capabilities(args):
         print(f"Color Schemes ({len(schemes_list)}): {', '.join(schemes_list)}")
         print(f"Layouts ({len(layouts_list)}): {', '.join(layouts_list)}")
         print(f"Decorations ({len(decorations_list)}): {', '.join(decorations_list)}")
+        for title, key in (
+            ("Styles", "styles"),
+            ("Gradients", "gradients"),
+            ("Transforms", "transforms"),
+            ("PostFX", "postfx"),
+            ("Masks", "masks"),
+            ("Composition Modes", "composition_modes"),
+            ("Blend Modes", "blend_modes"),
+            ("Convert Charsets", "charsets_convert"),
+        ):
+            names = cast(list[str], capabilities[key])
+            print(f"{title} ({len(names)}): {', '.join(names)}")
+        print("\nVariants, parameters and input/output fields: --format json")
 
 
 class _JsonArgumentParser(argparse.ArgumentParser):
@@ -1191,16 +1248,16 @@ def build_parser():
     gen = subparsers.add_parser("generate", help="生成可视化 Generate visualization")
     gen.add_argument("--emotion", help="情绪名称 (如 joy, fear, euphoria)")
     gen.add_argument("--title", help="标题文字")
-    gen.add_argument("--text", help="文本输入 (和 headline 一起用于情绪推断)")
+    gen.add_argument("--text", help="正文，就是 JSON 的 body：不画在图上，和 headline 一起用于情绪推断")
     gen.add_argument("--headline", help="主标题")
     gen.add_argument("--metrics", nargs="*", help="指标列表")
     gen.add_argument("--vad", help="VAD 向量 (如 0.8,0.9,0.7)")
     gen.add_argument("--effect", help="背景效果")
     gen.add_argument("--seed", type=int, default=None, help="随机种子")
     gen.add_argument("--video", action="store_true", help="输出 GIF")
-    gen.add_argument("--duration", type=float, default=None, help="GIF 时长秒数 (默认 3.0)")
-    gen.add_argument("--fps", type=int, default=None, help="GIF 帧率 (默认 15)")
-    gen.add_argument("--variants", type=int, default=None, help="变体数量 (默认 1)")
+    gen.add_argument("--duration", type=float, default=None, help="动画时长秒数 (0.1-30，默认 3.0)")
+    gen.add_argument("--fps", type=int, default=None, help="动画帧率 (1-60，默认 15；GIF 每秒最多播 50 帧)")
+    gen.add_argument("--variants", type=int, default=None, help="变体数量，种子依次加 1 (1-20，默认 1)")
     gen.add_argument("--layout", help="布局算法")
     gen.add_argument("--decoration", help="装饰风格")
     gen.add_argument("--gradient", help="ASCII 梯度")
@@ -1215,7 +1272,7 @@ def build_parser():
     gen.add_argument("--mask", help="遮罩类型+参数 (如 radial:center_x=0.5,radius=0.3)")
     gen.add_argument("--variant", help="强制效果变体名")
     gen.add_argument("--style", type=str, default=None,
-        help="Visual style preset")
+        help="视觉风格预设 (如 geometric, retro, glitch)")
     gen.add_argument("--color-scheme", help="配色方案 (heat|rainbow|cool|matrix|plasma|ocean|fire，default 为每个种子自己的配色)")
     gen.add_argument("--palette", nargs="*", help="自定义调色盘 (如 255,0,0 0,255,0 0,0,255)")
     gen.add_argument("--width", type=int, help="输出宽度 (120-3840, 默认 1080)")
@@ -1227,11 +1284,16 @@ def build_parser():
     # === convert ===
     conv = subparsers.add_parser("convert", help="图像转 ASCII Convert image to ASCII")
     conv.add_argument("image", help="图像路径")
-    conv.add_argument("--charset", help="字符集 (classic, blocks, bull, bear, ...)")
-    conv.add_argument("--scale", type=float, help="缩放比例")
-    conv.add_argument("--emotion", choices=["bull", "bear", "neutral"], help="情绪")
+    conv.add_argument("--charset",
+        help="字符集 (classic, simple, blocks, bull, bear, numbers, money，默认 classic)；"
+        "其他文字当作自定义字符，从疏到密")
+    conv.add_argument("--scale", type=float,
+        help="每个原图像素对应几个字符 (默认 0.3)；输出宽度是原图的 8 x scale 倍，大照片要调小")
+    conv.add_argument("--emotion", choices=["bull", "bear", "neutral"],
+        help="色调：bull 偏绿，bear 偏红 (默认 neutral)")
     conv.add_argument("--output-dir", required=True, help="输出目录（必填）")
-    conv.add_argument("--input", help="叠加数据 JSON 文件，或 - 表示一直等 stdin (默认自动检测 stdin)")
+    conv.add_argument("--input",
+        help="叠加文字的 JSON 文件，只读 headline、metrics、timestamp；- 表示一直等 stdin (默认自动检测 stdin)")
 
     # === capabilities ===
     cap = subparsers.add_parser("capabilities", help="列出所有可用选项")
@@ -1239,7 +1301,7 @@ def build_parser():
         "--format",
         choices=["json", "text"],
         default="json",
-        help="输出格式 (default: json)",
+        help="输出格式：json 是完整内容，text 只列名称 (默认 json)",
     )
 
     return parser

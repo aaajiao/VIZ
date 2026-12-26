@@ -16,7 +16,7 @@ VAD 连续情感空间 - Valence-Arousal-Dominance Emotion Space
 
     # 从文本自动推断
     ev = text_to_emotion("市场暴跌 恐慌蔓延")
-    # → EmotionVector(valence=-0.7, arousal=0.8, dominance=-0.3)
+    # → EmotionVector(valence=-0.79, arousal=0.85, dominance=-0.65)
 
     # 直接构造
     ev = EmotionVector(valence=0.5, arousal=0.3, dominance=0.1)
@@ -86,27 +86,24 @@ class EmotionVector:
 
     def slerp(self, other: EmotionVector, t: float) -> EmotionVector:
         """
-        球面线性插值 (保持向量模长，更适合情感空间)
+        球面线性插值：方向沿球面走，长度线性过渡
         """
-        v0 = self.as_tuple()
-        v1 = other.as_tuple()
+        length0, length1 = self.magnitude(), other.magnitude()
+        if length0 < 1e-10 or length1 < 1e-10:
+            return self.lerp(other, t)
+        v0 = self.normalized().as_tuple()
+        v1 = other.normalized().as_tuple()
 
-        dot = sum(a * b for a, b in zip(v0, v1))
-        dot = clamp(dot, -1.0, 1.0)
-
-        omega = math.acos(dot)
-        if abs(omega) < 1e-10:
+        omega = math.acos(clamp(sum(a * b for a, b in zip(v0, v1)), -1.0, 1.0))
+        so = math.sin(omega)
+        if so < 1e-6:
+            # 同向或正好相反，没有唯一的弧 - Parallel or opposite: no single arc
             return self.lerp(other, t)
 
-        so = math.sin(omega)
-        s0 = math.sin((1 - t) * omega) / so
-        s1 = math.sin(t * omega) / so
-
-        return EmotionVector(
-            valence=s0 * v0[0] + s1 * v1[0],
-            arousal=s0 * v0[1] + s1 * v1[1],
-            dominance=s0 * v0[2] + s1 * v1[2],
-        )
+        length = mix(length0, length1, t)
+        s0 = length * math.sin((1 - t) * omega) / so
+        s1 = length * math.sin(t * omega) / so
+        return EmotionVector(*(s0 * a + s1 * b for a, b in zip(v0, v1)))
 
     def distance(self, other: EmotionVector) -> float:
         """欧几里得距离"""
@@ -120,13 +117,13 @@ class EmotionVector:
         """
         将情感向量映射到连续视觉参数空间
 
-        返回一个包含所有视觉维度的连续参数字典，
-        每个参数都是 0-1 范围内的浮点数。
+        返回连续参数字典。warmth、saturation、brightness、energy、structure、intensity
+        在 0-1 之间，其余的范围见下面的代码；octaves 是整数，valence/arousal/dominance 原样返回。
 
         映射逻辑:
-            - valence  → 色温 (冷色到暖色), 字符密度方向
-            - arousal  → 频率, 速度, 复杂度
-            - dominance → 对比度, 锐度, 结构性
+            - valence  → 色温 (冷色到暖色)
+            - arousal  → 能量, 频率, 速度
+            - dominance → 结构性, 复杂度, 密度, 对比度 (取绝对值)
             - |valence| → 饱和度 (极端情绪更鲜艳)
             - 交叉项   → 湍流度, 动画幅度
         """
@@ -400,7 +397,8 @@ def text_to_emotion(text: str, base: EmotionVector | None = None) -> EmotionVect
     """
     从文本推断 VAD 情感向量
 
-    把文本里所有情绪词 (见 find_emotion_words) 的 VAD 加权平均，支持中英文混合。
+    把文本里所有情绪词 (见 find_emotion_words) 的 VAD 相加，除以词数的平方根，再用 tanh 压缩，
+    支持中英文混合。
     一个词也没认出来时返回 (0, 0, 0)。
 
     参数:

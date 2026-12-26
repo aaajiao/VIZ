@@ -1,6 +1,6 @@
 # VIZ Usage Examples
 
-Complete examples for common use cases.
+Complete examples for common use cases. Each JSON object is the input of one `viz generate` call; a block with several objects shows several calls.
 
 ## Diversity & Style Examples
 
@@ -76,7 +76,7 @@ Style picks effects, transforms, post-FX and gradient; `color_scheme` replaces t
 {
   "headline": "Venice Biennale 2026",
   "emotion": "awe",
-  "body": "immersive digital installations exploring human-AI collaboration",
+  "metrics": ["Immersive digital installations", "Human-AI collaboration"],
   "effect": "cppn",
   "decoration": "minimal"
 }
@@ -114,7 +114,7 @@ Style picks effects, transforms, post-FX and gradient; `color_scheme` replaces t
 {
   "headline": "BREAKING: Major Policy Change",
   "emotion": "surprise",
-  "body": "Federal Reserve announces unexpected rate decision",
+  "metrics": ["Federal Reserve announces unexpected rate decision"],
   "effect": "plasma"
 }
 ```
@@ -151,7 +151,7 @@ Style picks effects, transforms, post-FX and gradient; `color_scheme` replaces t
 ```json
 {
   "emotion": "anxiety",
-  "body": "racing thoughts, can't focus",
+  "headline": "racing thoughts, can't focus",
   "effect": "moire",
   "video": true,
   "duration": 3
@@ -287,6 +287,36 @@ Style picks effects, transforms, post-FX and gradient; `color_scheme` replaces t
 
 ---
 
+## Characters & Vocabulary
+
+### Readable Characters
+
+The background is drawn with characters you can read instead of flat blocks:
+
+```json
+{
+  "emotion": "love",
+  "char_size": 24,
+  "gradient": "stars_density"
+}
+```
+
+### Topic Words and Symbols
+
+```json
+{
+  "emotion": "euphoria",
+  "headline": "BTC $95K",
+  "vocabulary": {
+    "particles": "$€¥₿↑↓",
+    "kaomoji_moods": ["euphoria", "excitement"],
+    "ambient_words": {"positive": ["HODL", "MOON"]}
+  }
+}
+```
+
+---
+
 ## Composition & Deformation
 
 ### Alien Donut (deformation params)
@@ -399,7 +429,7 @@ Transforms, PostFX and masks can all move in a GIF or MP4:
 
 ### Other Sizes
 
-A smaller preview renders faster; portrait and landscape both work:
+Portrait and landscape both work. A smaller preview renders faster, but some patterns show fewer details, see [EFFECTS.md](EFFECTS.md):
 
 ```json
 {"emotion": "calm", "width": 540, "height": 540}
@@ -444,13 +474,13 @@ viz generate --input ./runs/out/viz_20260203_120000_s42.json --output-dir ./runs
 Most JSON fields can also be passed via CLI args. `body` is `--text`; `params`, `timestamp` and `vocabulary` work in JSON only:
 
 ```bash
-# Equivalent to JSON example
+# A still image
 viz generate \
   --emotion euphoria \
-  --headline "BTC BREAKS 100K" \
-  --metrics "ETH: $5.2k" "SOL: $300" \
+  --headline 'BTC BREAKS $100K' \
+  --metrics 'ETH: $5.2k' 'SOL: $300' \
   --seed 42 \
-  --output-dir ./runs/market
+  --output-dir ./runs/market </dev/null
 
 # Animation
 viz generate \
@@ -458,10 +488,10 @@ viz generate \
   --video \
   --duration 5 \
   --fps 20 \
-  --output-dir ./runs/panic
+  --output-dir ./runs/panic </dev/null
 ```
 
-CLI args override stdin JSON values if both provided.
+Put text with a `$` in single quotes: inside double quotes the shell turns `$5.2k` into `.2k`. CLI args override stdin JSON values if both are given.
 
 ---
 
@@ -483,6 +513,8 @@ result = subprocess.run(
 if result.returncode != 0:
     error = json.loads(result.stdout)
     print(f"Error: {error['message']}")
+    for e in error.get('errors', []):
+        print(f"  {e}")
 else:
     output = json.loads(result.stdout)
     image_path = output['results'][0]['path']

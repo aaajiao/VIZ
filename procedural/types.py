@@ -196,7 +196,9 @@ class Effect(Protocol):
 
     示例实现::
 
-        class PlasmaEffect:
+        import math
+
+        class RippleEffect:
             def pre(self, ctx: Context, buffer: Buffer) -> dict:
                 # 预计算全局参数
                 return {
@@ -205,10 +207,8 @@ class Effect(Protocol):
                 }
 
             def main(self, x: int, y: int, ctx: Context, state: dict) -> Cell:
-                from procedural.core import plasma
-
-                # 生成 plasma 值
-                value = plasma(x, y, ctx.time, state['scale'], state['speed'])
+                # 生成波纹值 (0-1)
+                value = 0.5 + 0.5 * math.sin((x + y) * state['scale'] + ctx.time * state['speed'])
 
                 # 映射到字符索引和颜色
                 char_idx = int(value * 9)

@@ -82,16 +82,16 @@ MOOD_CATEGORIES = {
 
 ## 选取流程
 
-### 三级回退策略（`lib/kaomoji.py`）
+### 两级回退策略（`lib/kaomoji.py`）
 
 ```
 1. 精确匹配 → KAOMOJI_SINGLE[mood]        （15 面孔随机选一）
        ↓ 失败
-2. 多行匹配 → KAOMOJI_MULTILINE[mood]     （3 行 ASCII 版本）
-       ↓ 失败
-3. 父类归属 → _normalize_mood(mood) → bull/bear/neutral
+2. 父类归属 → _normalize_mood(mood) → bull/bear/neutral
               → KAOMOJI_SINGLE[parent]     （15 面孔随机选一）
 ```
+
+`KAOMOJI_MULTILINE` 里的 3 行版本不会被自动选中，因为它的每种情绪都有单行面孔。要用就自己传：`KaomojiSprite(mood="happy", art=KAOMOJI_MULTILINE["happy"][0])`。
 
 ### VAD → Mood 映射（`pipeline.py::_mood_from_valence_arousal`）
 
@@ -115,9 +115,9 @@ MOOD_CATEGORIES = {
 ### 字体
 
 - 主字体：自带的 Unifont-JP（`lib/fonts.py::get_font`）
-- 字号：`10 * scale` 像素，可以是小数，所以呼吸动画是平滑的
-- 比画布宽的脸会缩小到放得下（`lib/text.py::fit_size`）
-- `x`、`y` 是脸的中心。连同动画幅度在内，整张脸始终在画布里
+- 字号：`10 * scale` 像素，绘制时四舍五入到整数。`scale` 可以是小数，所以呼吸动画每次只变一个像素
+- `x`、`y` 是脸的中心
+- 给了 `margin` 时（管线总是给），放不下的脸会缩小（`lib/text.py::fit_size`），连同动画幅度在内整张脸始终在画布里；默认 `margin=None` 不限制，脸可能画到画布外
 - 回退：系统里的 Unifont、IPA、DejaVu 等字体，再回退到 `ImageFont.load_default()`
 
 ### 描边效果
@@ -130,7 +130,7 @@ MOOD_CATEGORIES = {
 
 ### 多行渲染
 
-行高是字号的 1.2 倍，各行居中对齐。
+行高是字号的 1.2 倍。脸的各行左对齐，保持字符画的形状；文字各行居中。
 
 ---
 
